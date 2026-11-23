@@ -60,6 +60,15 @@ export function blockedPage(reason: string, { brand = null }: { brand?: string |
   return shell(title, `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(msg)}</p>`, 410, brand);
 }
 
+export function officeOnlyPage(clientIp: string | null): Response {
+  const address = clientIp ? `<p>Your address: ${escapeHtml(clientIp)}</p>` : "";
+  const body =
+    "<h1>Office network only</h1>" +
+    "<p>The Champions intranet can only be opened from the office network. Connect to it, or to the company VPN, and try again.</p>" +
+    address;
+  return shell("Office network only", body, 403, null);
+}
+
 /** The 'enter your email to view' gate. `action` is the POST unlock URL. */
 export function emailGatePage({
   action,

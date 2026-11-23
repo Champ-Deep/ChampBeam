@@ -40,6 +40,7 @@ import { router as system } from "./routes/system";
 import { router as assistant } from "./routes/assistant";
 import { router as intranet } from "./intranet/routes";
 import { intranetGate } from "./intranet/gate";
+import { networkGate } from "./intranet/network";
 import { reportError, scrubPath } from "./lib/observability";
 
 export const app = new Hono<AppEnv>({ strict: false });
@@ -49,6 +50,7 @@ app.use("*", async (c, next) => {
   c.set("db", getDb(c.env.DB));
   await next();
 });
+app.use("*", networkGate);
 app.use("*", cors);
 app.use("*", intranetGate);
 app.use("*", shareOriginGuard);

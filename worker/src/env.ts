@@ -191,6 +191,7 @@ export function buildSettings(env: Env) {
     intranetMode: bool(env, "INTRANET_MODE", false),
     /** Org ids or slugs allowed to use the intranet. Empty = any org in this (dedicated) database. */
     intranetOrgIds: str(env, "INTRANET_ORG_IDS"),
+    intranetAllowedIps: str(env, "INTRANET_ALLOWED_IPS"),
     intranetMaxFileBytes: int(env, "INTRANET_MAX_FILE_BYTES", 5 * 1024 * 1024 * 1024),
     intranetBlockedExtensions: str(
       env,

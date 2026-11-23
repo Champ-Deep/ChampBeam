@@ -48,6 +48,9 @@ Open items and their owners are in `INTRANET-BLOCKERS.md`.
    - `CLEF_URL` / `CLEF_TOKEN`: the local scorer's HTTP endpoint, needed before the review agent can be switched on.
    - `JEV_API_KEY` (and `JEV_SIGNOFF_REF`): makes Jev available. The agent stays off until an Admin turns it on.
    - `GLITCHTIP_DSN`: the GlitchTip project DSN. Errors are then sent to GlitchTip (NFR-7, see `INTRANET.md`).
+   - `INTRANET_ALLOWED_IPS`: the office's public IP addresses or CIDR ranges. Once set, every request from any other
+     address gets a 403, including the bootstrap and acceptance scripts if they run from elsewhere. Without it the
+     site is reachable from any network (see "Network restriction" in `INTRANET.md`).
 5. **Migrate.** Run `npm run db:migrate:intranet`. It applies `0001` to `0009`, and `0009_intranet.sql` adds the
    intranet tables and the `decision_log` append-only triggers.
 6. **Deploy.** Run `npm run deploy:intranet`. It checks the overlay (refuses while any `TODO_` is left), builds the

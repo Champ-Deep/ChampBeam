@@ -35,6 +35,7 @@ export default defineConfig(async () => {
             JEV_API_KEY: "",
             REVIEW_AGENT_ALLOW_MOCK: "true",
             INTRANET_ORG_IDS: "",
+            INTRANET_ALLOWED_IPS: "",
           },
         },
       }),

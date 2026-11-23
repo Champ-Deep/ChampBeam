@@ -30,6 +30,7 @@ UTM, rooms ...) answers 404.
 | `src/intranet/scan.ts` | clamd INSTREAM over a Worker TCP socket |
 | `src/intranet/reviewAgent.ts`, `benchmark.ts` | Review agent (Clef, Jev, mock) and benchmark |
 | `src/intranet/gate.ts` | `INTRANET_MODE` route gate |
+| `src/intranet/network.ts` | Office network allowlist (`INTRANET_ALLOWED_IPS`) |
 | `src/intranet/sweep.ts` | The cron sweeper |
 | `frontend/src/intranet/` | The SPA, built with `VITE_APP_MODE=intranet` |
 
@@ -42,6 +43,7 @@ UTM, rooms ...) answers 404.
 | `BETTER_AUTH_SECRET` (secret) | 32+ random bytes |
 | `STORAGE_UPLOAD_SECRET` (secret) | Long random string. Signs upload tokens and download tickets, and keys access-code HMACs |
 | `INTRANET_ORG_IDS` | Org ids or slugs allowed to use the intranet. Set it after bootstrap |
+| `INTRANET_ALLOWED_IPS` (secret) | Public IP addresses or CIDR ranges that may reach the intranet, separated by commas or spaces. If unset, any network can reach it. See "Network restriction" below |
 | `INTRANET_MAX_FILE_BYTES` | Per-file cap, default 5 GiB. Without R2 S3 credentials, uploads stream through the Worker and are capped at `WORKER_UPLOAD_MAX_BYTES` (100 MB) |
 | `MAX_BYTES_PER_USER` | Total stored bytes per person, default 5 GiB (OQ-4) |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (secrets) | Presigned direct-to-R2 uploads for files over 100 MB |
@@ -53,6 +55,32 @@ UTM, rooms ...) answers 404.
 | `REVIEW_AGENT_EXCERPT_BYTES` | Default 4096. How much of a text file the agent sees in `content_excerpt` mode |
 | `JEV_API_KEY` / `JEV_SIGNOFF_REF` / `JEV_URL` / `JEV_MODEL` / `JEV_TIMEOUT_S` | Jev through OpenRouter |
 | `GLITCHTIP_DSN` (secret) | GlitchTip project DSN (NFR-7). If unset, errors only go to Workers Logs |
+
+## Network restriction (`INTRANET_ALLOWED_IPS`)
+
+Added on 2026-11-23. It is not in the BRD, which only assumed that staff are "on the network or VPN".
+
+- **What it does:** when the variable is set, the Worker answers 403 to every request whose address is not on the
+  list, before sign-in, CORS or any route runs. That covers the API, Better Auth, the upload target, `/health` and
+  the SPA pages. A signed-in member outside the office is refused like anyone else.
+- **The address it checks:** `CF-Connecting-IP`, which Cloudflare sets at the edge. `X-Forwarded-For` and `X-Real-IP`
+  are ignored, because a client can send them. A request with no Cloudflare address is refused.
+- **Format:** IPv4 or IPv6, single addresses or CIDR ranges, for example `203.0.113.10, 198.51.100.0/24,
+  2001:db8:aa::/48`. These must be the office's public (exit) addresses, not `10.x` or `192.168.x` ones.
+- **Set or change it:** `wrangler secret put INTRANET_ALLOWED_IPS --env intranet`. No redeploy is needed. To switch
+  the restriction off, `wrangler secret delete INTRANET_ALLOWED_IPS --env intranet`.
+- **Finding the right address:** the refusal page and the 403 JSON both show the caller's address ("Your address").
+  Set the variable to any placeholder address, open the site from the office, and read the address off the page.
+- **Mistakes fail closed:** an entry that is not an address or range is ignored and reported once (Workers Logs, and
+  GlitchTip when configured). If no entry is valid, nobody gets in.
+- **Refusals are logged** to Workers Logs with the address, the method and a scrubbed path.
+- **What it does not cover:**
+  - Files under `/assets/` (the SPA's JavaScript and CSS) are served by Cloudflare without running the Worker. They
+    hold no data. `scripts/check-env-overlays.mjs` requires that setting to match production.
+  - With R2 S3 credentials set (B1), large uploads go from the browser straight to R2 on a short-lived presigned URL.
+    The URL can only be obtained from an allowed address, and it can only write that one upload.
+  - Anyone with access to the Cloudflare account can still read the bucket and the database directly.
+  - It limits the network, not the device: a personal phone on the office Wi-Fi gets through.
 
 ## Access (ACC-1 to ACC-5)
 
