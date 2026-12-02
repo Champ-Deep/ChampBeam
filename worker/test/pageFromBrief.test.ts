@@ -1,12 +1,12 @@
 /**
- * A2: POST /api/v1/assistant/pages (brief to a Champions Group one-pager). Mock provider only, no real
+ * A2: POST /api/v1/assistant/pages (brief to a Champions Group or Lake B2B one-pager). Mock provider only, no real
  * network. Replies are stubbed by swapping MOCK_JOB_REPLIES.page_from_brief for one test and restoring it.
  * Every test sets its own config and user in beforeEach, so each passes alone with -t.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { inventedFigures } from "../src/routes/assistant";
 import { MOCK_JOB_REPLIES } from "../src/services/assistant";
-import type { PageContent } from "../src/services/pageTemplates/championsGroup";
+import { renderChampionsGroup, type PageContent } from "../src/services/pageTemplates/championsGroup";
 import { api, env, json, orgSession } from "./helpers";
 import { restoreSettings, setSettings } from "./orgTestUtils";
 
@@ -154,5 +154,48 @@ describe("POST /api/v1/assistant/pages", () => {
     expect(r.status).toBe(503);
     expect((await json(r)).detail).toBe("The openrouter provider has no API key configured.");
     expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe("brand: lakeb2b", () => {
+  it("dry run on mock renders the Lake B2B text-name page and writes no row", async () => {
+    const before = await assets();
+    const r = await draft(admin.headers, { brand: "lakeb2b", dry_run: true, cta_url: "https://example.com/book" });
+    expect(r.status, await r.clone().text()).toBe(200);
+    const { html } = await json(r);
+    expect(html).toContain("<h1>[mock] A clearer path for your team</h1>");
+    expect(html).toContain("Lake B2B for Acme Logistics");
+    expect(html).not.toContain("<script");
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("Champions Group");
+    expect(await assets()).toBe(before);
+  });
+
+  it("champions-group output is byte-identical to renderChampionsGroup", async () => {
+    const r = await draft(admin.headers, { brand: "champions-group", cta_url: "https://example.com/book" });
+    expect(r.status).toBe(200);
+    const title = `Acme Logistics: ${(MOCK as PageContent).headline}`;
+    expect((await json(r)).html).toBe(renderChampionsGroup(MOCK as PageContent, { company: "Acme Logistics", ctaUrl: "https://example.com/book", title }));
+  });
+
+  it("rejects an unknown brand with 422", async () => {
+    expect((await draft(admin.headers, { brand: "span" })).status).toBe(422);
+  });
+
+  it("escapes a script headline as text", async () => {
+    stubReply({ headline: "<script>alert(1)</script>" });
+    const r = await draft(admin.headers, { brand: "lakeb2b", brief: `${BRIEF} Step 1 is one view.` });
+    expect(r.status, await r.clone().text()).toBe(200);
+    const { html } = await json(r);
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).not.toContain("<script");
+  });
+
+  it("figure gate still answers 422 and publishes nothing", async () => {
+    stubReply({ headline: "Track shipments 40% faster" });
+    const before = await assets();
+    const r = await draft(admin.headers, { brand: "lakeb2b", dry_run: false });
+    expect(r.status).toBe(422);
+    expect(await assets()).toBe(before);
   });
 });

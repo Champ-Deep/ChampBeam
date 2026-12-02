@@ -46,7 +46,7 @@ export interface AssistantConfig {
 export interface GeneratePageInput {
   company: string;
   brief: string;
-  brand: 'champions-group';
+  brand: 'champions-group' | 'lakeb2b';
   cta_url?: string;
   title?: string;
   slug?: string;

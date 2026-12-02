@@ -21,6 +21,7 @@ import { eq } from "drizzle-orm";
 import { AGENT_JOBS, completeJob, jobModels } from "../services/agentJobs";
 import { assertCanShare } from "../services/domains";
 import { PageContent, renderChampionsGroup } from "../services/pageTemplates/championsGroup";
+import { renderLakeB2B } from "../services/pageTemplates/lakeB2B";
 import { pageResponse, publish, utf8 } from "./pages";
 import {
   ASSISTANT_PROVIDERS,
@@ -135,13 +136,16 @@ router.post("/chat", async (c) => {
 // ---------------------------------------------------------------------------
 
 const PAGE_LIMIT_PER_MINUTE = 4;
-/** One renderer per brand; the LakeB2B template (t_848b6c40) adds a key here and to the enum. */
-const PAGE_TEMPLATES = { "champions-group": renderChampionsGroup } as const;
+/** One renderer and display name per brand; a new brand adds a key here and to the enum below. */
+const PAGE_BRANDS = {
+  "champions-group": { name: "Champions Group", render: renderChampionsGroup },
+  lakeb2b: { name: "Lake B2B", render: renderLakeB2B },
+} as const;
 
 const PageRequest = z.object({
   company: z.string().trim().min(1).max(120),
   brief: z.string().trim().min(20).max(2000),
-  brand: z.enum(["champions-group"]),
+  brand: z.enum(["champions-group", "lakeb2b"]),
   cta_url: z.url({ protocol: /^https$/ }).max(500).optional(),
   title: z.string().trim().min(1).max(120).optional(),
   slug: z.string().optional(),
@@ -151,12 +155,12 @@ const PageRequest = z.object({
 
 const PAGE_SCHEMA_TEXT = `{"headline": string (8 to 90 chars), "subhead": string (0 to 200), "pains": string[] (2 to 4 items, each 4 to 160), "how_we_help": {"title": string (2 to 60), "body": string (10 to 280)}[] (2 to 4 items), "proof": string[] (0 to 3 items, each up to 160), "cta_label": string (2 to 40)}`;
 
-export function pageMessages(company: string, brief: string) {
+export function pageMessages(company: string, brief: string, brandName: string = PAGE_BRANDS["champions-group"].name) {
   return [
     {
       role: "system" as const,
       content:
-        `You write the copy for a one-page sales leave-behind from Champions Group to ${company}. Use only facts in the BRIEF. No numbers, client names, quotes or claims that are not in the brief. Plain words, short sentences, no hype words (revolutionary, cutting-edge, game-changing, synergy). Return JSON matching the schema.` +
+        `You write the copy for a one-page sales leave-behind from ${brandName} to ${company}. Use only facts in the BRIEF. No numbers, client names, quotes or claims that are not in the brief. Plain words, short sentences, no hype words (revolutionary, cutting-edge, game-changing, synergy). Return JSON matching the schema.` +
         `\n\nSchema: ${PAGE_SCHEMA_TEXT}`,
     },
     { role: "user" as const, content: `BRIEF:\n${brief}` },
@@ -190,7 +194,7 @@ router.post("/pages", async (c) => {
 
   let job: Awaited<ReturnType<typeof completeJob>>;
   try {
-    job = await completeJob(c, user.userId, "page_from_brief", pageMessages(data.company, data.brief));
+    job = await completeJob(c, user.userId, "page_from_brief", pageMessages(data.company, data.brief, PAGE_BRANDS[data.brand].name));
   } catch (err) {
     if (err instanceof AssistantError) httpError(err.status, err.detail);
     throw err;
@@ -207,7 +211,7 @@ router.post("/pages", async (c) => {
   }
 
   const title = data.title || `${data.company}: ${content.headline}`.slice(0, 120);
-  const html = PAGE_TEMPLATES[data.brand](content, { company: data.company, ctaUrl: data.cta_url, title });
+  const html = PAGE_BRANDS[data.brand].render(content, { company: data.company, ctaUrl: data.cta_url, title });
   if (data.dry_run) {
     return c.json({ html, content, model: job.model, usage: job.usage, checks: { figures_ok: true, bytes: utf8(html).length } });
   }
