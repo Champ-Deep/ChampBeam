@@ -92,7 +92,7 @@ describe("POST /api/v1/assistant/pages", () => {
     expect(html).not.toContain("<script");
   });
 
-  it("escapes every content field plus company and title", async () => {
+  it.each(["champions-group", "lakeb2b"])("escapes every content field plus company, title and cta_url (%s)", async (brand) => {
     const tag = "<b>tag</b> here";
     stubReply({
       headline: tag,
@@ -105,10 +105,14 @@ describe("POST /api/v1/assistant/pages", () => {
       proof: [tag],
       cta_label: tag,
     });
-    const r = await draft(admin.headers, { company: tag, title: tag, cta_url: "https://example.com/book" });
+    // zod accepts this https URL verbatim, so the href escape is the only guard.
+    const cta_url = 'https://example.com/?q="><b>tag</b>';
+    const r = await draft(admin.headers, { brand, company: tag, title: tag, cta_url });
     expect(r.status, await r.clone().text()).toBe(200);
     const { html } = await json(r);
     expect(html).not.toContain("<b>");
+    expect(html).not.toContain('"><b>');
+    expect(html).toContain('href="https://example.com/?q=&quot;&gt;&lt;b&gt;tag&lt;/b&gt;"');
     // 10 content strings, company twice (top line and footer), title once.
     expect(html.split("&lt;b&gt;tag&lt;/b&gt; here").length - 1).toBe(13);
   });
@@ -197,5 +201,22 @@ describe("brand: lakeb2b", () => {
     const r = await draft(admin.headers, { brand: "lakeb2b", dry_run: false });
     expect(r.status).toBe(422);
     expect(await assets()).toBe(before);
+  });
+
+  it.each([
+    ["lakeb2b", "from Lake B2B to Acme Logistics"],
+    ["champions-group", "from Champions Group to Acme Logistics"],
+  ])("sends the %s brand name in the system prompt", async (brand, phrase) => {
+    expect((await put(admin.headers, { provider: "openrouter", model: "meta/test:free" })).status).toBe(200);
+    let sent = "";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (!String(input).startsWith("https://openrouter.ai/")) throw new Error(`unexpected fetch ${String(input)}`);
+      sent = String(init?.body);
+      return Response.json({ choices: [{ message: { content: JSON.stringify(MOCK) } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
+    });
+    const r = await draft(admin.headers, { brand });
+    expect(r.status, await r.clone().text()).toBe(200);
+    const system = JSON.parse(sent).messages.find((m: { role: string }) => m.role === "system").content as string;
+    expect(system).toContain(phrase);
   });
 });
