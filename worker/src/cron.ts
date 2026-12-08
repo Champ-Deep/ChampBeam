@@ -11,6 +11,7 @@ import { sweepExpiredFiles } from "./services/fileExpiry";
 import { refreshPendingDomains } from "./services/domainProvisioning";
 import { runIntranetSweep } from "./intranet/sweep";
 import { reportError } from "./lib/observability";
+import { scanForwards } from "./services/forwardAlerts";
 
 export async function runScheduled(cron: string, env: Env): Promise<void> {
   const settings = getSettings(env);
@@ -35,6 +36,7 @@ export async function runScheduled(cron: string, env: Env): Promise<void> {
       : [
           ["file expiry sweep", () => sweepExpiredFiles(env, settings, db)],
           ["rate counter purge", () => purgeExpiredCounters(env.DB)],
+          ["forward alert scan", () => scanForwards(env)],
         ];
   for (const [name, job] of jobs) {
     try {

@@ -45,6 +45,7 @@ import { router as config } from "./routes/config";
 import { router as intranet } from "./intranet/routes";
 import { intranetGate } from "./intranet/gate";
 import { reportError, scrubPath } from "./lib/observability";
+import { router as alerts } from "./routes/alerts";
 
 export const app = new Hono<AppEnv>({ strict: false });
 
@@ -120,3 +121,4 @@ app.route(`${v1}/pages`, pages);
 app.route(`${v1}/system`, system);
 app.route(`${v1}/assistant`, assistant);
 app.route(`${v1}/intranet`, intranet);
+app.route(`${v1}/alerts`, alerts);
