@@ -1,3 +1,6 @@
+> **Superseded for the Railway exit (22 Nov 2026).** Archived sections A to C (VPS Compose stack, VPS R2, `pg_dump | pg_restore`) describe the old
+> VPS target. The Railway to Worker cutover, resync and retire checklist are in [`RAILWAY_EXIT.md`](RAILWAY_EXIT.md). Sections D to H (Clerk) are unchanged.
+
 # Production cutover
 
 Production has been the Cloudflare Worker since 6 Nov 2026 (PR #58). https://champbeam.com serves the SPA, the API, short links, files, and pages from `worker/`. Auth is Better Auth on D1. File bytes are in R2. Deploy steps are in [CLOUDFLARE_DEPLOY.md](CLOUDFLARE_DEPLOY.md) and [docs/ENVIRONMENTS.md](docs/ENVIRONMENTS.md).
