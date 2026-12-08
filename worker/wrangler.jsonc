@@ -33,6 +33,9 @@
   // deploy manage the production domains. Cloudflare for SaaS hostnames reach the Worker through
   // per-host Worker routes added by API (PR #77, RAILWAY_EXIT.md step 5b), not through this file.
 
+  // Click webhook for links minted by Harbinger's service key. A service binding because workers.dev to workers.dev 404s in one account.
+  "services": [{ "binding": "HARBINGER_WEBHOOK", "service": "champ-harbinger" }],
+
   "assets": {
     "directory": "../frontend/dist",
     "binding": "ASSETS",

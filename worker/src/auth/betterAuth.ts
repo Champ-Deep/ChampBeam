@@ -25,6 +25,7 @@ import { joinOrgByEmailDomain } from "../services/emailDomains";
 import { sendMail } from "../lib/email";
 import { slugProblem } from "../services/orgSlug";
 import { isSuperAdmin } from "./superAdmin";
+import { isServiceEmail } from "./serviceAuth";
 
 const INVITE_TTL_SECONDS = 7 * 86_400;
 
@@ -112,7 +113,11 @@ export function createAuth(env: Env, db: Db, waitUntil?: (p: Promise<unknown>) =
       enabled: true,
       // Reset only exists when the Email binding does. Migrated Clerk users have no credential row: a reset gives them one.
       sendResetPassword: settings.emailEnabled
-        ? async ({ user, url }) => mail(user.email, "Reset your ChampBeam password", "Use this link to choose a new password. It expires in one hour.", "Reset password", url)
+        ? async ({ user, url }) => {
+            // A service identity has no human inbox we trust: its reset link would hand over every link it owns.
+            if (isServiceEmail(user.email)) return;
+            await mail(user.email, "Reset your ChampBeam password", "Use this link to choose a new password. It expires in one hour.", "Reset password", url);
+          }
         : undefined,
       // A reset must end every session opened before it (a pre-registered or stolen session must not survive recovery).
       revokeSessionsOnPasswordReset: true,
@@ -157,8 +162,10 @@ export function createAuth(env: Env, db: Db, waitUntil?: (p: Promise<unknown>) =
         create: {
           // Land members in their org instead of Personal: oldest active membership becomes the session's org.
           before: async (session) => {
-            // First sign-in after verification catches users who signed up unverified; join before the org is picked below.
+            // Service identities act only through X-Service-Key, never a session (sign-in, Google, reset auto sign-in).
             const person = await db.select().from(schema.users).where(eq(schema.users.id, session.userId)).get();
+            if (isServiceEmail(person?.email)) return false;
+            // First sign-in after verification catches users who signed up unverified; join before the org is picked below.
             if (person) await joinOrgByEmailDomain(db, person);
             const m = await db
               .select({ orgId: schema.organizationMemberships.organizationId })
@@ -173,8 +180,8 @@ export function createAuth(env: Env, db: Db, waitUntil?: (p: Promise<unknown>) =
       user: {
         create: {
           before: async (user, ctx) => {
-            // service+<name>@ rows are provisioned by the operator for X-Service-Key; a self-registration must not claim one.
-            if (/^service\+/i.test(user.email)) return false;
+            // service+<name>@ rows are provisioned by the operator for X-Service-Key; nobody may sign up (or Google-create) one.
+            if (/^service\+/i.test(user.email) || isServiceEmail(user.email)) return false;
             if (!intranet) return;
             const refusal = await intranetCheckSignup(env.DB, String(user.email ?? ""), ctx?.path ?? null, opts.inviteEmail ?? null);
             if (refusal) throw new APIError("FORBIDDEN", { message: refusal });
