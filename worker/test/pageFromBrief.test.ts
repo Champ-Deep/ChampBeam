@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { inventedFigures } from "../src/routes/assistant";
 import { MOCK_JOB_REPLIES } from "../src/services/assistant";
 import { renderChampionsGroup, type PageContent } from "../src/services/pageTemplates/championsGroup";
-import { api, env, json, orgSession } from "./helpers";
+import { api, env, json, operatorAdmin, orgSession } from "./helpers";
 import { restoreSettings, setSettings } from "./orgTestUtils";
 
 const MOCK = MOCK_JOB_REPLIES.page_from_brief;
@@ -22,7 +22,7 @@ const stubReply = (patch: object) => {
 
 let admin: Awaited<ReturnType<typeof orgSession>>;
 beforeEach(async () => {
-  admin = await orgSession({ role: "admin" });
+  admin = await operatorAdmin();
   expect((await put(admin.headers, { provider: "mock", model: "test/model", enabled: true, job_models: { page_from_brief: null } })).status).toBe(200);
 });
 afterEach(() => {

@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getSettings, type Env } from "../src/env";
 import { detectForwards, ownerDomainOf, scanForwards } from "../src/services/forwardAlerts";
-import { api, apiKeyHeaders, createApiKey, createUser, env, json, orgSession, sessionHeaders } from "./helpers";
+import { api, apiKeyHeaders, createApiKey, createUser, env, json, operatorAdmin, orgSession, sessionHeaders } from "./helpers";
 import { restoreSettings, setSettings } from "./orgTestUtils";
 import { code, seedLink, seedPage } from "./serveSeed";
 
@@ -132,7 +132,7 @@ const post = (path: string, headers: HeadersInit) => api(`/api/v1/alerts/forward
 
 let admin: Awaited<ReturnType<typeof orgSession>>;
 beforeEach(async () => {
-  admin = await orgSession({ role: "admin" });
+  admin = await operatorAdmin();
   expect((await put(admin.headers, { provider: "mock", model: "test/model", enabled: true, job_models: { forward_followup: null } })).status).toBe(200);
 });
 afterEach(() => {
