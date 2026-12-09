@@ -6,6 +6,7 @@ import { Toaster } from './components/ui/sonner'
 import { ConfirmProvider } from './components/ui/ConfirmDialog'
 import App from './App'
 import { initTheme } from './hooks/useTheme'
+import { initPostHog } from './lib/posthog'
 import './index.css'
 import './workspace.css'
 
@@ -17,6 +18,9 @@ if (hostname === 'lakeb2b.com' || hostname.endsWith('.lakeb2b.com')) {
 
 // Theme the document before React mounts so the first paint is correct.
 initTheme()
+
+// Product analytics. A no-op unless VITE_POSTHOG_KEY is set at build time.
+initPostHog()
 
 const rootEl = document.getElementById('root')
 if (!rootEl) throw new Error('#root element missing')
