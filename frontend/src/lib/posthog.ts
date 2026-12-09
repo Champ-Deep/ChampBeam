@@ -36,13 +36,13 @@ function assetHost(apiHost: string): string {
   return apiHost.replace('.i.posthog.com', '-assets.i.posthog.com')
 }
 
-export function posthogConfig(env: Record<string, unknown> = import.meta.env) {
+export function posthogConfig(env: Record<string, unknown> = import.meta.env ?? {}) {
   const key = String(env.VITE_POSTHOG_KEY ?? '').trim()
   const host = String(env.VITE_POSTHOG_HOST ?? '').trim().replace(/\/+$/, '') || DEFAULT_HOST
   return { key, host, enabled: key.length > 0 }
 }
 
-export function initPostHog(env: Record<string, unknown> = import.meta.env): boolean {
+export function initPostHog(env: Record<string, unknown> = import.meta.env ?? {}): boolean {
   const { key, host, enabled } = posthogConfig(env)
   if (!enabled || typeof window === 'undefined' || typeof document === 'undefined') return false
   const existing = window.posthog
