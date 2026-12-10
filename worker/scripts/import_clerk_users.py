@@ -6,7 +6,7 @@ Dry run is the default: reads the target D1, prints counts, writes the SQL to --
 
   ids:       a Clerk user already in `users` (matched on clerk_id, then on any verified email) keeps its users.id;
              a new user gets a fresh UUID and the Clerk id is kept in users.clerk_id (content tables key on users.id).
-  passwords: bcrypt digests become a Better Auth credential row (same rule as import_clerk_passwords.py).
+  passwords: bcrypt digests become a Better Auth credential row (the worker verifies "$2..." with bcrypt, src/auth/betterAuth.ts).
   orgs:      a verified address on --auto-join-domains joins the champions-group org, the rule in
              src/auth/betterAuth.ts joinsDefaultOrg. Anyone else starts in Personal (no membership).
 
@@ -18,16 +18,22 @@ import csv
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 import uuid
 
-from import_clerk_passwords import BCRYPT, d1
-
 # Values are spliced into SQL, so these patterns are the trust boundary for the CSV.
+BCRYPT = re.compile(r"^\$2[aby]\$\d\d\$[./A-Za-z0-9]{53}$")
 CLERK_ID = re.compile(r"^user_[A-Za-z0-9]+$")
 EMAIL = re.compile(r"^[^@\s'\"\\;]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 DEFAULT_ORG_SLUG = "champions-group"
+
+
+def d1(db, *args):
+    out = subprocess.run(["npx", "wrangler", "d1", "execute", db, "--remote", "--json", *args],
+                         check=True, capture_output=True, text=True).stdout
+    return json.loads(out)[0]["results"]
 
 
 def q(s):
