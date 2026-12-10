@@ -10,6 +10,7 @@
  */
 import { Hono } from "hono";
 import { REAL_CLICK } from "./_utmHelpers";
+import { visitorKey } from "../services/utm";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { AppEnv, Ctx } from "../env";
@@ -615,6 +616,7 @@ router.get("/:file_id/events", async (c) => {
   return c.json(
     events.map((e) => ({
       id: e.id,
+      visitor_key: visitorKey(e.visitorId, e.ipAddress),
       ip_address: e.ipAddress,
       device_type: e.deviceType,
       browser: e.browser,

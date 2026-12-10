@@ -529,6 +529,13 @@ export async function recordFileViewEvent(
   return inserted[0] as ClickEvent;
 }
 
+/**
+ * Stable per-visitor key for owner analytics: the cookie visitor id when the open set one
+ * (files, pages), else the IP (links set no cookie). Same rule as unique counts in assetAnalytics.
+ */
+export const visitorKey = (visitorId: unknown, ip: unknown): string | null =>
+  (typeof visitorId === "string" && visitorId) || (typeof ip === "string" && ip ? `ip:${ip}` : null);
+
 /** Most recent view of `fileId` by `visitorId` (for revisit detection), or null. */
 export async function lastFileViewAt(db: Db, fileId: string, visitorId: string): Promise<string | null> {
   const row = await db

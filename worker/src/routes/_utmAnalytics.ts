@@ -19,7 +19,7 @@ import { httpError } from "../lib/errors";
 import { isoUtc, parseIso } from "../lib/time";
 import { parseQuery, qStr } from "../lib/validate";
 import { assertDomainEditable, shareOrgUuid } from "../services/domains";
-import { toCsvRow } from "../services/utm";
+import { toCsvRow, visitorKey } from "../services/utm";
 import {
   buildRedirectUrl,
   clickRate,
@@ -328,6 +328,7 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
     return c.json(
       rows.map((e) => ({
         id: e.id,
+        visitor_key: visitorKey(e.visitor_id, e.ip_address),
         ip_address: e.ip_address ?? null,
         device_type: e.device_type ?? null,
         browser: e.browser ?? null,

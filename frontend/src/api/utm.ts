@@ -181,6 +181,8 @@ export interface ProjectCreate {
 
 export interface ClickEvent {
   id: string;
+  /** Cookie visitor id, or `ip:<address>` when the open set no cookie. */
+  visitor_key: string | null;
   ip_address: string | null;
   device_type: string | null;
   browser: string | null;
