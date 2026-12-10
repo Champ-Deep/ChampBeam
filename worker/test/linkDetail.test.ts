@@ -16,7 +16,8 @@ describe("single link for analytics", () => {
     const one = await api(`${U}/analytics/links/${d.link_id}`, { headers });
     expect(one.status).toBe(200);
     const body = await json(one);
-    expect(body).toMatchObject({ link_id: d.link_id, short_code: d.short_code, utm_campaign: "old", click_count: 0, alias: null });
+    expect(body).toMatchObject({ link_id: d.link_id, short_code: d.short_code, utm_campaign: "old", click_count: 0 });
+    expect("alias" in body).toBe(false);
   });
 
   it("is 404 for another user's link and for a bad id", async () => {

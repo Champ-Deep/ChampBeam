@@ -563,6 +563,12 @@ router.delete("/:domain_id", async (c) => {
      UNION ALL
      SELECT 1 FROM link_clicks d JOIN link_clicks g ON g.domain_id IS NULL AND g.short_code = d.short_code
        WHERE d.domain_id = ?1 AND d.short_code IS NOT NULL
+     UNION ALL
+     SELECT 1 FROM link_clicks d JOIN link_clicks g ON g.domain_id IS NULL AND (g.alias = d.alias OR g.short_code = d.alias)
+       WHERE d.domain_id = ?1 AND d.alias IS NOT NULL
+     UNION ALL
+     SELECT 1 FROM link_clicks d JOIN link_clicks g ON g.domain_id IS NULL AND g.alias = d.short_code
+       WHERE d.domain_id = ?1 AND d.short_code IS NOT NULL
      LIMIT 1`,
   ).bind(domain.id).first();
   if (clash) {

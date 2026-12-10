@@ -57,7 +57,8 @@ it("after removal or demotion to viewer, no route returns a visitor email or IP"
         expect(o.status).toBe(200); // personal-scope export stays, minus rows on the org's domain
         for (const v of secrets) expect(o.body).not.toContain(v);
       } else {
-        expect(o.status, o.p).toBe(403);
+        // Refused: 403 (domain rule) or 404 (a former member's workspace no longer holds the org's rows).
+        expect([403, 404], o.p).toContain(o.status);
       }
       for (const v of secrets) expect(o.body).not.toContain(v);
     }

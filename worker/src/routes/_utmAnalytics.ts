@@ -33,6 +33,7 @@ import {
   REAL_CLICK,
 } from "./_utmHelpers";
 import { resolveDateRange } from "./_utmHelpers";
+import { orgVisibleSql, type ScopeUser } from "../lib/orgScope";
 
 type Row = Record<string, unknown>;
 type Param = string | number | null;
@@ -73,16 +74,11 @@ class Where {
   }
 }
 
-/**
- * "The caller's rows" for link_clicks / file_assets: owned by the caller and, when the caller
- * is working inside an organization, not filed under a different organization. Personal rows
- * (organization_id NULL) stay visible. Without an active org (API keys, personal mode) every
- * owned row is visible, as before, so integrations keep their shape.
- */
-function own(user: { userId: string; orgUuid?: string | null }, alias = ""): [string, ...Param[]] {
+/** "The caller's rows" for link_clicks / file_assets: owned, and visible in the current workspace (lib/orgScope). */
+function own(user: ScopeUser, alias = ""): [string, ...Param[]] {
   const p = alias ? `${alias}.` : "";
-  if (!user.orgUuid) return [`${p}user_id = ?`, user.userId];
-  return [`${p}user_id = ? AND (${p}organization_id IS NULL OR ${p}organization_id = ?)`, user.userId, user.orgUuid];
+  const [org, ...orgParams] = orgVisibleSql(user, `${p}organization_id`);
+  return [`${p}user_id = ? AND ${org}`, user.userId, ...orgParams];
 }
 
 const linkJson = (c: Ctx, hosts: Map<string, string>) => (l: Row) => ({
@@ -97,7 +93,8 @@ const linkRow = (c: Ctx, hosts: Map<string, string>) => {
   const base = linkJson(c, hosts);
   return (l: Row) => ({
     ...base(l),
-    alias: (l.alias as string | null) ?? null,
+    // Only named links carry the field, so rows of existing callers keep their shape.
+    ...(l.alias ? { alias: l.alias as string } : {}),
     anchor_text: l.anchor_text ?? null,
     utm_source: l.utm_source ?? null,
     utm_medium: l.utm_medium ?? null,
@@ -184,7 +181,7 @@ function intentTemperature(recencyDays: number, opens: number): "hot" | "warm" |
 const TEMP_RANK = { hot: 0, warm: 1, cool: 2 } as const;
 
 /** "Caller owns this event": the event's link or file belongs to the user. */
-function ownedEvent(user: { userId: string; orgUuid?: string | null }): [string, Param[]] {
+function ownedEvent(user: ScopeUser): [string, Param[]] {
   const [cond, ...p] = own(user);
   return [`(ce.link_id IN (SELECT id FROM link_clicks WHERE ${cond})
   OR ce.file_id IN (SELECT id FROM file_assets WHERE ${cond}))`, [...p, ...p]];
@@ -294,7 +291,7 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
   /** One link with the same fields as a row of /analytics/links, whatever its age. */
   router.get("/analytics/links/:link_id", async (c) => {
     const user = await requireAuth(c);
-    const link = await getUserLink(c, c.req.param("link_id")!, user.userId, user.orgUuid);
+    const link = await getUserLink(c, c.req.param("link_id")!, user);
     const hosts = await domainHosts(c, [link.domain_id as string | null]);
     return c.json(linkRow(c, hosts)(link as Row));
   });
@@ -334,7 +331,7 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
   async function linkScope(c: Ctx) {
     const user = await requireAuth(c);
     const q = parseQuery(c, z.object({ level: qDef("country"), ...rangeQuery(30) }));
-    const link = await getUserLink(c, c.req.param("link_id")!, user.userId, user.orgUuid);
+    const link = await getUserLink(c, c.req.param("link_id")!, user);
     await assertDomainEditable(c.var.db, user, link.domain_id as string | null);
     const [start, end] = resolveDateRange(q.days, q.start_date, q.end_date);
     const w = new Where()
@@ -674,7 +671,7 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
   });
 
   /** Click events of the caller's links in campaign `:campaign_name`, in range. */
-  function campaignEvents(c: Ctx, user: { userId: string; orgUuid?: string | null }, start: string, end: string): Where {
+  function campaignEvents(c: Ctx, user: ScopeUser, start: string, end: string): Where {
     return new Where()
       .add(...own(user, "lc"))
       .add("lc.utm_campaign = ?", c.req.param("campaign_name") ?? "")

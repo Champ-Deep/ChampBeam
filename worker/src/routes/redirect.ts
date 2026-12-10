@@ -50,7 +50,6 @@ async function findLink(db: Db, domain: Domain | null, shortCode: string): Promi
   if (row) return row;
   // Named links (/s/{alias}): only lowercase names exist, and a short code always wins.
   const name = shortCode.toLowerCase();
-  if (name !== shortCode) return null;
   const named = await db
     .select()
     .from(linkClicks)
@@ -131,7 +130,9 @@ export async function redirectLink(c: Ctx, shortCode: string): Promise<Response>
 
   // --- Access gates (before counting a view) ---------------------------
   // 1. Email gate: capture a lead before granting access.
-  if (link.requireEmail && !hasGateCookie(c, shortCode)) {
+  // The unlock cookie is keyed by the link itself, so a code and a name of one link share it and two links never do.
+  // Cookies set before this change were keyed by the short code; those still count on the code path.
+  if (link.requireEmail && !hasGateCookie(c, link.id) && !(shortCode === link.shortCode && hasGateCookie(c, shortCode))) {
     return emailGatePage({ action: `/r/${shortCode}/unlock`, brand });
   }
   // 2. VPN/proxy block.
@@ -214,7 +215,7 @@ router.post("/r/:short_code/unlock", async (c) => {
   const resp = redirectResponse(`/r/${shortCode}`, 303);
   resp.headers.append(
     "set-cookie",
-    starletteCookie(gateCookieName(shortCode), "1", { maxAge: GATE_COOKIE_MAX_AGE, httpOnly: true, sameSite: "lax", secure: isHttps(c) }),
+    starletteCookie(gateCookieName(link.id), "1", { maxAge: GATE_COOKIE_MAX_AGE, httpOnly: true, sameSite: "lax", secure: isHttps(c) }),
   );
   return resp;
 });

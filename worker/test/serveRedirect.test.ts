@@ -130,7 +130,8 @@ describe("link access controls (test_access_controls.py)", () => {
     expect(ok.headers.get("location")).toBe(`/r/${sc}`);
     const sc_ = ok.headers.get("set-cookie") ?? "";
     expect(sc_).toContain("cbgate_");
-    expect(sc_).toBe(`cbgate_${sc}=1; HttpOnly; Max-Age=2592000; Path=/; SameSite=lax; Secure`); // F3: test requests are https
+    // Keyed by the link id (a code and a name of one link share it); F3: test requests are https.
+    expect(sc_).toMatch(/^cbgate_[0-9a-f]{32}=1; HttpOnly; Max-Age=2592000; Path=\/; SameSite=lax; Secure$/);
 
     // The cookie is now in the jar -> access granted.
     expect((await jar.fetch(`/r/${sc}`)).status).toBe(302);

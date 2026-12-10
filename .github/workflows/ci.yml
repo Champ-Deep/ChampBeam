@@ -133,6 +133,11 @@ jobs:
             echo "BETTER_AUTH_URL=http://127.0.0.1:8799"
             echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)"
             echo "STORAGE_UPLOAD_SECRET=$(openssl rand -hex 16)"
+            # Blank the production values inherited from wrangler.jsonc vars.
+            echo "SHARE_ORIGIN_HOSTS="
+            echo "SUPER_ADMIN_EMAILS="
+            echo "AUTO_JOIN_EMAIL_DOMAINS="
+            echo "CORS_ALLOW_ORIGINS=http://127.0.0.1:8799"
           } > .dev.vars
           npx wrangler d1 migrations apply champbeam --local
           nohup npx wrangler dev --local --port 8799 --ip 127.0.0.1 > wrangler-dev.log 2>&1 &

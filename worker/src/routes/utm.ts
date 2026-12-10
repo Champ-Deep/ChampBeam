@@ -25,6 +25,7 @@ import {
 } from "../db/schema";
 import { httpError, HTTPError } from "../lib/errors";
 import { isUniqueViolation } from "../db/client";
+import { orgVisible, type ScopeUser } from "../lib/orgScope";
 import { RESERVED_SLUGS, SLUG_RE } from "../services/pages";
 import { requestOrigin } from "../lib/request";
 import { isoUtc, nowIso, parseIso } from "../lib/time";
@@ -191,29 +192,40 @@ function linkIdOr400(c: Ctx, detail: string): string {
   return id!;
 }
 
-/**
- * Name (or, with "", unname) a link: /s/{alias} and /r/{alias}. Slug rules from Pages, one name
- * per domain namespace, and never a name that is already another link's short code there, so a
- * name can never shadow or steal an existing link. 409 when taken.
- */
-async function setLinkAlias(c: Ctx, linkId: string, domainId: string | null, raw: string): Promise<string | null> {
-  const db = c.var.db;
-  const wanted = raw.trim().toLowerCase();
-  if (!wanted) {
-    await db.update(linkClicks).set({ alias: null }).where(eq(linkClicks.id, linkId)).run();
-    return null;
-  }
+/** Normalize and validate a link name; "" means no name. 400 on a bad or reserved name. */
+function normalizeAlias(raw: string | null | undefined): string {
+  const wanted = (raw ?? "").trim().toLowerCase();
+  if (!wanted) return "";
   if (!SLUG_RE.test(wanted)) {
     httpError(400, "Link names use 3 to 60 lowercase letters, numbers and hyphens, and cannot start or end with a hyphen.");
   }
   if (RESERVED_SLUGS.has(wanted)) httpError(400, `'${wanted}' is reserved.`);
+  return wanted;
+}
+
+/** Another link already answering to `name` (as a name or a short code) in this domain namespace. */
+async function aliasHolder(c: Ctx, domainId: string | null, name: string, exceptId?: string) {
   const ns = domainId === null ? isNull(linkClicks.domainId) : eq(linkClicks.domainId, domainId);
-  const clash = await db
-    .select({ id: linkClicks.id })
+  return c.var.db
+    .select({ id: linkClicks.id, userId: linkClicks.userId, trackedUrl: linkClicks.trackedUrl })
     .from(linkClicks)
-    .where(and(ns, ne(linkClicks.id, linkId), or(eq(linkClicks.alias, wanted), eq(linkClicks.shortCode, wanted))))
+    .where(and(ns, exceptId ? ne(linkClicks.id, exceptId) : undefined, or(eq(linkClicks.alias, name), eq(linkClicks.shortCode, name))))
     .get();
-  if (clash) httpError(409, `The name '${wanted}' is already used on this domain.`);
+}
+
+/**
+ * Name (or, with "", unname) a link: /s/{alias} and /r/{alias}. One name per domain namespace,
+ * and never a name that is already another link's short code there, so a name can never shadow
+ * or steal an existing link. 409 when taken.
+ */
+async function setLinkAlias(c: Ctx, linkId: string, domainId: string | null, raw: string): Promise<string | null> {
+  const db = c.var.db;
+  const wanted = normalizeAlias(raw);
+  if (!wanted) {
+    await db.update(linkClicks).set({ alias: null }).where(eq(linkClicks.id, linkId)).run();
+    return null;
+  }
+  if (await aliasHolder(c, domainId, wanted, linkId)) httpError(409, `The name '${wanted}' is already used on this domain.`);
   try {
     await db.update(linkClicks).set({ alias: wanted }).where(eq(linkClicks.id, linkId)).run();
   } catch (e) {
@@ -256,6 +268,15 @@ router.post("/generate", async (c) => {
     const projectId = await ownProjectId(c, user.userId, data.project_id);
     const domain = await resolveLinkDomain(c, user, data.domain_id);
     assertCanShare(user);
+    // A name is checked before any row is written, so a refused name leaves no unnamed link behind.
+    const wantedAlias = normalizeAlias(data.alias);
+    if (wantedAlias) {
+      const holder = await aliasHolder(c, domain?.id ?? null, wantedAlias);
+      if (holder && !(holder.userId === user.userId && holder.trackedUrl === trackedUrl)) {
+        httpError(409, `The name '${wantedAlias}' is already used on this domain.`);
+      }
+    }
+    const startedAt = nowIso();
     const link = await recordLink(c.var.db, {
       userId: user.userId,
       organizationId: shareOrgUuid(user),
@@ -269,7 +290,19 @@ router.post("/generate", async (c) => {
     });
     linkId = link.id;
     shortCode = link.shortCode;
-    if (data.alias) alias = await setLinkAlias(c, link.id, domain?.id ?? null, data.alias);
+    if (wantedAlias) {
+      // The same URL and tags return the caller's existing link; never rename it from under links already sent.
+      if (link.alias && link.alias !== wantedAlias) {
+        httpError(409, `This link is already named '${link.alias}'. Rename it from the Links page instead.`);
+      }
+      try {
+        alias = await setLinkAlias(c, link.id, domain?.id ?? null, wantedAlias);
+      } catch (e) {
+        // Lost a race for the name: drop the row this request just created, then report the clash.
+        if (link.createdAt && link.createdAt >= startedAt) await c.var.db.delete(linkClicks).where(eq(linkClicks.id, link.id)).run();
+        throw e;
+      }
+    }
     redirectUrl = buildRedirectUrl(c, link.shortCode, domain?.hostname);
     const path = alias ?? link.shortCode;
     if (path) {
@@ -307,7 +340,7 @@ router.delete("/links/:link_id", async (c) => {
   const link = await db
     .select({ id: linkClicks.id })
     .from(linkClicks)
-    .where(and(eq(linkClicks.id, id), eq(linkClicks.userId, user.userId)))
+    .where(and(eq(linkClicks.id, id), eq(linkClicks.userId, user.userId), orgVisible(user, linkClicks.organizationId)))
     .get();
   if (!link) httpError(404, "Link not found.");
   // Delete associated click events first, then the link, atomically.
@@ -320,7 +353,7 @@ router.patch("/links/:link_id", async (c) => {
   const data = await parseJson(c, UpdateLinkRequest);
   const id = linkIdOr400(c, "Invalid link ID.");
   const db = c.var.db;
-  const where = and(eq(linkClicks.id, id), eq(linkClicks.userId, user.userId));
+  const where = and(eq(linkClicks.id, id), eq(linkClicks.userId, user.userId), orgVisible(user, linkClicks.organizationId));
   let link = await db.select().from(linkClicks).where(where).get();
   if (!link) httpError(404, "Link not found.");
 
@@ -498,13 +531,13 @@ router.post("/presets/:preset_id/default", async (c) => {
 // Link access controls (self-destruct, email gate, VPN block, branding)
 // ============================================================================
 
-async function getOwnedLink(c: Ctx, userId: string): Promise<LinkClick> {
+async function getOwnedLink(c: Ctx, user: ScopeUser): Promise<LinkClick> {
   const id = normUuid(c.req.param("link_id"));
   if (!id) httpError(400, "Invalid link id.");
   const link = await c.var.db
     .select()
     .from(linkClicks)
-    .where(and(eq(linkClicks.id, id!), eq(linkClicks.userId, userId)))
+    .where(and(eq(linkClicks.id, id!), eq(linkClicks.userId, user.userId), orgVisible(user, linkClicks.organizationId)))
     .get();
   if (!link) httpError(404, "Link not found.");
   return link!;
@@ -541,7 +574,7 @@ function linkAccessResponse(link: LinkClick) {
 router.put("/links/:link_id/access", async (c) => {
   const user = await requireAuth(c);
   const data = await parseJson(c, LinkAccessRequest);
-  const link = await getOwnedLink(c, user.userId);
+  const link = await getOwnedLink(c, user);
   await assertDomainEditable(c.var.db, user, link.domainId);
   const sent = (k: string) => k in data;
   const now = nowIso();
@@ -565,12 +598,12 @@ router.put("/links/:link_id/access", async (c) => {
 
 router.get("/links/:link_id/access", async (c) => {
   const user = await requireAuth(c);
-  return c.json(linkAccessResponse(await getOwnedLink(c, user.userId)));
+  return c.json(linkAccessResponse(await getOwnedLink(c, user)));
 });
 
 router.get("/links/:link_id/leads", async (c) => {
   const user = await requireAuth(c);
-  const link = await getOwnedLink(c, user.userId);
+  const link = await getOwnedLink(c, user);
   await assertDomainEditable(c.var.db, user, link.domainId);
   const rows = await c.var.db
     .select()
@@ -630,7 +663,7 @@ router.delete("/tags/:tag_id", async (c) => {
 
 router.post("/links/:link_id/tags/:tag_id", async (c) => {
   const user = await requireAuth(c);
-  const link = await getUserLink(c, c.req.param("link_id"), user.userId);
+  const link = await getUserLink(c, c.req.param("link_id"), user);
   const tag = await ownTag(c, c.req.param("tag_id"), user.userId);
   if (!tag) httpError(404, "Tag not found");
   const db = c.var.db;
@@ -642,7 +675,7 @@ router.post("/links/:link_id/tags/:tag_id", async (c) => {
 
 router.delete("/links/:link_id/tags/:tag_id", async (c) => {
   const user = await requireAuth(c);
-  const link = await getUserLink(c, c.req.param("link_id"), user.userId);
+  const link = await getUserLink(c, c.req.param("link_id"), user);
   const tagId = normUuid(c.req.param("tag_id"));
   const db = c.var.db;
   const where = tagId ? and(eq(linkTagAssociations.linkId, link.id as string), eq(linkTagAssociations.tagId, tagId)) : null;

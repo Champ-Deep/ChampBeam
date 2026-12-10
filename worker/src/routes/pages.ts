@@ -124,6 +124,7 @@ async function getOwnedPage(c: Ctx, pageId: string, user: TokenData, edit = fals
       and(
         eq(fileAssets.id, pid),
         eq(fileAssets.userId, user.userId),
+        inActiveOrg(user),
         hostedCond,
         ne(fileAssets.status, FILE_STATUS_DELETED),
       ),
@@ -384,7 +385,7 @@ router.get("/", async (c) => {
     .select()
     .from(fileAssets)
     .where(
-      and(eq(fileAssets.userId, user.userId), inActiveOrg(user.orgUuid), hostedCond, ne(fileAssets.status, FILE_STATUS_DELETED)),
+      and(eq(fileAssets.userId, user.userId), inActiveOrg(user), hostedCond, ne(fileAssets.status, FILE_STATUS_DELETED)),
     )
     .orderBy(desc(fileAssets.createdAt));
   // Pre-Beam-Pages uploads get a slug on first sight (persisted by ensureSlug).

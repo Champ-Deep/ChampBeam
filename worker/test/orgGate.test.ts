@@ -93,3 +93,28 @@ describe("gate: create a link, click it, see it under the right org only", () =>
     expect((await linkRows(inA)).map((r) => r.link_id)).toContain(made.link_id);
   });
 });
+
+describe("gate: owner actions follow the same workspace rule", () => {
+  it("working in org B, the owner cannot read leads, delete or rename an org A link", async () => {
+    const w = await world();
+    const link = await json(await api(`${U}/generate`, { method: "POST", headers: w.danaInA, json: { url: "https://example.com/owner" } }));
+    expect((await api(`${U}/links/${link.link_id}/leads`, { headers: w.danaInB })).status).toBe(404);
+    expect((await api(`${U}/links/${link.link_id}`, { method: "PATCH", headers: w.danaInB, json: { alias: "steal-it" } })).status).toBe(404);
+    expect((await api(`${U}/links/${link.link_id}`, { method: "DELETE", headers: w.danaInB })).status).toBe(404);
+    expect((await api(`${U}/links/${link.link_id}/leads`, { headers: w.danaInA })).status).toBe(200);
+  });
+
+  it("after leaving org A, an API key or personal session no longer sees org A's links", async () => {
+    const w = await world();
+    const { createApiKey, apiKeyHeaders } = await import("./helpers");
+    const leaver = await createUser();
+    await addMember(w.orgA.id, leaver.id, "member");
+    const inA = await sessionHeaders(leaver.id, w.orgA.id);
+    const link = await json(await api(`${U}/generate`, { method: "POST", headers: inA, json: { url: "https://example.com/left" } }));
+    const key = apiKeyHeaders(await createApiKey(leaver.id));
+    expect((await linkRows(key)).map((r) => r.link_id)).toContain(link.link_id);
+    await (await import("./helpers")).env.DB.prepare("DELETE FROM organization_memberships WHERE user_id = ?").bind(leaver.id).run();
+    expect((await linkRows(key)).map((r) => r.link_id)).not.toContain(link.link_id);
+    expect((await linkRows(await sessionHeaders(leaver.id, null))).map((r) => r.link_id)).not.toContain(link.link_id);
+  });
+});
