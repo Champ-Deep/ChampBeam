@@ -8,7 +8,10 @@ import sqlite3
 import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
-from import_clerk_users import plan  # noqa: E402
+import stat  # noqa: E402
+import tempfile  # noqa: E402
+
+from import_clerk_users import open_private, parse_args, plan  # noqa: E402
 
 MIGRATIONS = os.path.join(os.path.dirname(__file__), "..", "migrations")
 H = "$2a$10$" + "b" * 53
@@ -72,6 +75,29 @@ def main():
     assert before == after == [4, 2, 1], (before, after)
     assert counts2["to_create"] == 0 and counts2["passwords"] == 0, counts2
     print("import_clerk_users ok", counts)
+    check_args_and_out_file()
+
+
+def check_args_and_out_file():
+    # No target means no run, dry or --apply; --out is required so no default path is baked in.
+    for argv in (["x.csv", "--out", "o.sql"], ["x.csv", "--out", "o.sql", "--apply"], ["x.csv", "--local"],
+                 ["x.csv", "--out", "o.sql", "--local", "--remote"]):
+        try:
+            parse_args(argv)
+        except SystemExit as e:
+            assert e.code == 2, argv
+        else:
+            raise AssertionError(f"accepted {argv}")
+    assert parse_args(["x.csv", "--out", "o.sql", "--local"]).target == "--local"
+    assert parse_args(["x.csv", "--out", "o.sql", "--remote", "--apply"]).target == "--remote"
+    # An existing world-readable file is tightened to 600 before hashes land in it.
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "out.sql")
+        open(path, "w").close()
+        os.chmod(path, 0o644)
+        with open_private(path) as f:
+            f.write("x")
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
 
 
 if __name__ == "__main__":

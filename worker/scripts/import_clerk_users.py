@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Import Clerk users into the Better Auth tables (users, account, organization_memberships).
 
-Dry run is the default: reads the target D1, prints counts, writes the SQL to --out (mode 600), executes nothing.
+Dry run is the default: reads the target D1 (--local or --remote, required, no default), prints counts, writes the SQL to --out (mode 600), executes nothing.
 --apply executes that SQL. Never prints an email or a hash. Idempotent: every INSERT is guarded by NOT EXISTS.
 
   ids:       a Clerk user already in `users` (matched on clerk_id, then on any verified email) keeps its users.id;
@@ -10,7 +10,8 @@ Dry run is the default: reads the target D1, prints counts, writes the SQL to --
   orgs:      a verified address on --auto-join-domains joins the champions-group org, the rule in
              src/auth/betterAuth.ts joinsDefaultOrg. Anyone else starts in Personal (no membership).
 
-  python3 import_clerk_users.py clerk-users.csv [--db champbeam] [--auto-join-domains championsmail.com,lakeb2b.com] [--apply]
+  python3 import_clerk_users.py clerk-users.csv (--local | --remote) --out import.sql [--db champbeam]
+      [--auto-join-domains championsmail.com,lakeb2b.com] [--apply]
   python3 test_import_clerk_users.py   (local sqlite fixture of fictional users, never a real database)
 """
 import argparse
@@ -30,8 +31,8 @@ EMAIL = re.compile(r"^[^@\s'\"\\;]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 DEFAULT_ORG_SLUG = "champions-group"
 
 
-def d1(db, *args):
-    out = subprocess.run(["npx", "wrangler", "d1", "execute", db, "--remote", "--json", *args],
+def d1(db, target, *args):
+    out = subprocess.run(["npx", "wrangler", "d1", "execute", db, target, "--json", *args],
                          check=True, capture_output=True, text=True).stdout
     return json.loads(out)[0]["results"]
 
@@ -101,30 +102,44 @@ def plan(rows, by_clerk, by_email, have_cred, auto_join, now_ms, new_id=lambda: 
     return counts, sql
 
 
-def main():
+def parse_args(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("csv")
     ap.add_argument("--db", default="champbeam")
     ap.add_argument("--auto-join-domains", default="championsmail.com,lakeb2b.com",
                     help="must match AUTO_JOIN_EMAIL_DOMAINS in wrangler.jsonc for the target env")
-    ap.add_argument("--out", default=os.path.expanduser("~/.hermes/secrets/clerk-user-import.sql"))
+    ap.add_argument("--out", required=True, help="SQL file to write; it holds password hashes, so it is forced to mode 600")
     ap.add_argument("--apply", action="store_true", help="execute the SQL; without it this is a dry run")
-    a = ap.parse_args()
+    target = ap.add_mutually_exclusive_group(required=True)  # no default: even a dry run reads the chosen D1
+    target.add_argument("--local", dest="target", action="store_const", const="--local")
+    target.add_argument("--remote", dest="target", action="store_const", const="--remote")
+    return ap.parse_args(argv)
+
+
+def open_private(path):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(fd, 0o600)  # the mode above only applies on create; tighten an existing wider file
+    return os.fdopen(fd, "w")
+
+
+def main():
+    a = parse_args()
+    print(json.dumps(dict(db=a.db, target=a.target, mode="apply" if a.apply else "dry-run")), flush=True)
     with open(a.csv, newline="", encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f))
     if rows and not {"id", "primary_email_address", "password_digest"} <= set(rows[0]):
         sys.exit("CSV is not a Clerk dashboard user export (needs id, primary_email_address, password_digest)")
-    existing = d1(a.db, "--command", "SELECT id, clerk_id, lower(email) e FROM users")
+    existing = d1(a.db, a.target, "--command", "SELECT id, clerk_id, lower(email) e FROM users")
     by_clerk = {r["clerk_id"]: r["id"] for r in existing if r["clerk_id"]}
     by_email = {r["e"]: r["id"] for r in existing}
-    have = {r["user_id"] for r in d1(a.db, "--command", "SELECT user_id FROM account WHERE provider_id = 'credential'")}
+    have = {r["user_id"] for r in d1(a.db, a.target, "--command", "SELECT user_id FROM account WHERE provider_id = 'credential'")}
     auto_join = {d.strip().lower() for d in a.auto_join_domains.split(",") if d.strip()}
     counts, sql = plan(rows, by_clerk, by_email, have, auto_join, int(time.time() * 1000))
-    with os.fdopen(os.open(a.out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+    with open_private(a.out) as f:
         f.write("\n".join(sql) + "\n")
-    print(json.dumps(dict(db=a.db, mode="apply" if a.apply else "dry-run", **counts, sql_file=a.out)))
+    print(json.dumps(dict(db=a.db, target=a.target, mode="apply" if a.apply else "dry-run", **counts, sql_file=a.out)))
     if a.apply and sql:
-        d1(a.db, "--file", a.out)
+        d1(a.db, a.target, "--file", a.out)
         print(json.dumps(dict(applied=True)))
 
 

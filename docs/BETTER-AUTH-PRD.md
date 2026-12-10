@@ -155,14 +155,16 @@ point at `organizations.id` and do not change. Click events attach to links, not
 
 Inputs (all three are needed):
 1. The Clerk **production** dashboard CSV export (Settings, User exports). Deep downloads it.
-   It holds password hashes, so it is secret material: save it to `~/.hermes/secrets/clerk-prod-users-YYYYMMDD.csv`
+   It holds password hashes, so it is secret material: save it outside any repo
    with mode 600. Never in a repo, the vault, a card or chat. Delete it after the prod import.
 2. The Backend API `GET /v1/users` (external_accounts, last_sign_in_at) and org memberships, read only.
 3. The triage table Deep approved (C1): for each Clerk user, a decision of keep, personal or drop,
    plus target org and role.
 
 Script `worker/scripts/import_clerk_to_better_auth.mjs` runs as a dry run unless `--apply`, and is
-idempotent. It runs **after** the Postgres to D1 load on that environment. Per approved user:
+idempotent. It runs **after** the Postgres to D1 load on that environment.
+As built it is `worker/scripts/import_clerk_users.py`: the target is required (`--local` or `--remote`, no
+default, printed before anything runs, even a dry run reads it) and so is `--out` (the SQL file, forced to mode 600). Per approved user:
 1. Find the `users` row by `clerk_id`. If there is none, find it by a non-placeholder email. If there
    is still none, create a new row (UUID). Set the email from Clerk's primary email, `email_verified`
    from Clerk, and `full_name` only when it is null. Set `clerk_id` when it is missing.
