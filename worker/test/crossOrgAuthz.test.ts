@@ -38,10 +38,13 @@ describe("organization B cannot reach organization A's data", () => {
   it("every read, write and analytics route answers 403 or 404", async () => {
     const s = await seedOrgA();
     const b = (await member(newOrgId(), "admin", "Admin B")).headers as H;
+    const bProject = await json(await api("/api/v1/projects", { method: "POST", headers: b, json: { name: "B project" } }));
+    expect(bProject.id).toBeTruthy();
+    const pageTitleBefore = (await json(await api(`/api/v1/pages/${s.pageId}`, { headers: s.h }))).title;
     const probes: [string, string, unknown?][] = [
       ["GET", `/api/v1/utm/links/${s.linkId}/access`],
       ["GET", `/api/v1/utm/links/${s.linkId}/leads`],
-      ["PATCH", `/api/v1/utm/links/${s.linkId}`, { name: "pwned" }],
+      ["PATCH", `/api/v1/utm/links/${s.linkId}`, { project_id: bProject.id }],
       ["PUT", `/api/v1/utm/links/${s.linkId}/access`, { require_email: true }],
       ["DELETE", `/api/v1/utm/links/${s.linkId}`],
       ["GET", `/api/v1/utm/analytics/links/${s.linkId}/events`],
@@ -101,10 +104,22 @@ describe("organization B cannot reach organization A's data", () => {
       }
     }
 
-    // Nothing of A's changed: A still reads each item.
-    for (const p of [`/api/v1/utm/links/${s.linkId}/access`, `/api/v1/files/${s.fileId}/status`, `/api/v1/pages/${s.pageId}`, `/api/v1/rooms/${s.roomId}`]) {
-      expect((await api(p, { headers: s.h })).status, p).toBe(200);
+    // Positive control: owner A gets 200 on every GET probe, so B's 404s above come from authz, not a bad path or seed.
+    const ownerMisses: string[] = [];
+    for (const [method, path] of probes.filter(([m]) => m === "GET")) {
+      const r = await api(path, { headers: s.h });
+      if (r.status !== 200) ownerMisses.push(`${method} ${path} -> ${r.status}`);
     }
+    expect(ownerMisses).toEqual([]);
+
+    // Nothing of A's changed.
+    // Links carry no name column; the link's own identity is its campaign, target and project.
+    const link = await env.DB.prepare("SELECT utm_campaign, original_url, project_id FROM link_clicks WHERE id = ?").bind(s.linkId).first<any>();
+    expect([link?.utm_campaign, link?.original_url, link?.project_id]).toEqual(["authz-a", "https://example.com/a", null]);
+    const file = await env.DB.prepare("SELECT filename FROM file_assets WHERE id = ?").bind(s.fileId).first<{ filename: string }>();
+    expect(file?.filename).toBe("a.pdf");
+    const page = await json(await api(`/api/v1/pages/${s.pageId}`, { headers: s.h }));
+    expect(page.title).toBe(pageTitleBefore);  // read back, since the title is derived from the stored filename
     const room = await json(await api(`/api/v1/rooms/${s.roomId}`, { headers: s.h }));
     expect(room.title).toBe("Room A");
     const key = await env.DB.prepare("SELECT revoked_at FROM api_keys WHERE id = ?").bind(s.keyId).first<{ revoked_at: string | null }>();

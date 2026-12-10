@@ -45,7 +45,8 @@ export function plural(n: number, one: string, many = `${one}s`): string {
 
 /**
  * Short stable label for a stored visitor key ("V-3F2A9C"): the same key gives the same label on every row,
- * so an owner can tell visitors apart without reading cookie ids or IPs. FNV-1a, display only.
+ * so an owner can tell visitors apart at a glance. Derived from the cookie visitor id, or the raw IP ("ip:<address>")
+ * when the open set no cookie. Unsalted 24-bit FNV-1a, display only: it hides nothing, and the API row carries both values.
  */
 export function visitorLabel(key: string | null | undefined): { label: string; how: string } | null {
   if (!key) return null;
