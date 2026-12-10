@@ -170,7 +170,14 @@ jobs:
       - run: npx playwright install --with-deps chromium
         working-directory: frontend
       - name: Phone, tablet and desktop
-        run: npx playwright test e2e/responsive.spec.ts e2e/journey.spec.ts
+        run: npx playwright test e2e/responsive.spec.ts
+        working-directory: frontend
+        env:
+          E2E_BASE_URL: http://127.0.0.1:8799
+          PLAYWRIGHT_BUNDLED: "1"
+      - name: Whole journey (landing, sign up, host image, PDF, video and HTML, open as recipient, analytics)
+        # Sign-up is rate limited per IP; let the window from the step above pass first.
+        run: sleep 65 && npx playwright test e2e/journey.spec.ts
         working-directory: frontend
         env:
           E2E_BASE_URL: http://127.0.0.1:8799

@@ -66,7 +66,8 @@ export function ShareComposer() {
   const slug = editedSlug ?? suggestion.data?.slug ?? '';
   const preview = previewAddress(suggestion.data?.public_url, slug);
   const host = domain ? profile?.available_hosts.find((h) => h.id === domain)?.hostname : profile?.share_host.default;
-  const validHost = !!host && !/[\s/:?#]/.test(host);
+  // A bare hostname, optionally with a port (local runs use 127.0.0.1:8799).
+  const validHost = !!host && /^[a-z0-9.-]+(:\d{1,5})?$/i.test(host);
   const size = file?.size ?? new Blob([text]).size;
   const htmlHostTooLarge = intent === 'host' && (html || file?.type === 'text/html') && size > PAGE_CAP_MB * 1024 * 1024;
   let externalUrl = '';

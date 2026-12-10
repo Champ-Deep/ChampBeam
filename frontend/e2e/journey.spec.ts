@@ -74,40 +74,45 @@ async function openAsRecipient(browser: Browser, width: number, key: string, url
 test.describe('journey: landing, sign up, host, open, analytics', () => {
   test.skip(!BASE, 'Set E2E_BASE_URL to a running app to run.');
 
-  for (const width of WIDTHS) {
-    test(`at ${width}px`, async ({ page, browser }) => {
-      test.setTimeout(240_000);
-      await page.setViewportSize({ width, height: 900 });
+  // One account for all three widths: sign-up is rate limited per IP, as it should be.
+  test('phone, tablet and desktop', async ({ page, browser }) => {
+    test.setTimeout(600_000);
 
-      // 1. Landing page, signed out, with its search and social tags.
+    // 1. Landing page, signed out, with its search and social tags.
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 900 });
       await page.goto('/', { waitUntil: 'networkidle' });
       await expect(page.getByRole('heading').first()).toBeVisible();
       await expect(page).toHaveTitle(/ChampBeam/);
       expect(await page.locator('meta[name="description"]').getAttribute('content')).toBeTruthy();
       expect(await page.locator('meta[property="og:image"]').getAttribute('content')).toContain('/og-image.png');
       await shoot(page, `landing-${width}`);
+    }
 
-      // 2. Create an account in the UI.
-      await page.goto('/sign-up', { waitUntil: 'networkidle' });
-      await page.getByLabel('Name').fill('Journey Check');
-      await page.getByLabel('Email').fill(`journey-${width}-${Date.now()}@e2e.example.com`);
-      await page.getByLabel('Password').fill(`Journey-${Date.now()}!`);
-      await page.getByRole('button', { name: 'Create account' }).click();
-      await expect(page).not.toHaveURL(/sign-up/, { timeout: 20_000 });
-      await expect(page.getByText('Loading account…')).toHaveCount(0, { timeout: 15_000 });
+    // 2. Create an account in the UI (on a phone-sized screen).
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.goto('/sign-up', { waitUntil: 'networkidle' });
+    await page.getByLabel('Name').fill('Journey Check');
+    await page.getByLabel('Email').fill(`journey-${Date.now()}@e2e.example.com`);
+    await page.getByLabel('Password').fill(`Journey-${Date.now()}!`);
+    await page.getByRole('button', { name: 'Create account' }).click();
+    await expect(page).not.toHaveURL(/sign-up/, { timeout: 20_000 });
+    await expect(page.getByText('Loading account…')).toHaveCount(0, { timeout: 15_000 });
+
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/', { waitUntil: 'networkidle' });
       await shoot(page, `signed-in-home-${width}`);
 
       // 3. Host each kind of file, 4. open it as a recipient, 5. see the open in analytics.
       for (const f of FILES) {
-        const { url, analytics } = await hostWithComposer(page, f);
+        const { url, analytics } = await hostWithComposer(page, { ...f, name: f.name.replace('.', `-${width}.`) });
         await shoot(page, `published-${f.key}-${width}`);
         await openAsRecipient(browser, width, f.key, url);
         const id = analytics.split('/')[2];
-        const kind = analytics.startsWith('/pages/') ? 'pages' : 'files';
-        const summary = await page.request.get(kind === 'pages' ? `/api/v1/pages/${id}` : `/api/v1/files/${id}/summary`);
+        const summary = await page.request.get(analytics.startsWith('/pages/') ? `/api/v1/pages/${id}` : `/api/v1/files/${id}/summary`);
         expect(summary.ok()).toBeTruthy();
-        const body = await summary.json();
-        expect(body.view_count, `${f.key} view count after one recipient open`).toBeGreaterThanOrEqual(1);
+        expect((await summary.json()).view_count, `${f.key} view count after one recipient open`).toBeGreaterThanOrEqual(1);
         await page.goto(analytics, { waitUntil: 'networkidle' });
         await expect(page).not.toHaveURL(/sign-in/);
         await shoot(page, `analytics-${f.key}-${width}`);
@@ -117,6 +122,6 @@ test.describe('journey: landing, sign up, host, open, analytics', () => {
       await page.goto('/no-such-page', { waitUntil: 'networkidle' });
       await expect(page.getByRole('heading', { name: "We couldn't find that page." })).toBeVisible();
       await shoot(page, `not-found-${width}`);
-    });
-  }
+    }
+  });
 });
