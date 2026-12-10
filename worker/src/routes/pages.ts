@@ -1,5 +1,5 @@
 /**
- * Port of backend/app/api/v1/pages.py — mounted at /api/v1/pages.
+ * Port of backend/app/api/v1/pages.py, mounted at /api/v1/pages.
  *
  * Beam Pages: publish, update, manage and analyse hosted single-file HTML
  * pages. A page is a FileAsset (kind=html) behind a permanent trackable link.
@@ -708,7 +708,7 @@ router.get("/:page_id/analytics", async (c) => {
 });
 
 // ---------------------------------------------------------------------------
-// Beam State — owner moderation + timeline
+// Beam State: owner moderation + timeline
 // ---------------------------------------------------------------------------
 
 router.get("/:page_id/comments", async (c) => {
