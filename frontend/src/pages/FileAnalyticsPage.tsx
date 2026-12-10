@@ -9,6 +9,8 @@ import {
 } from 'recharts';
 import { formatDistanceToNow } from 'date-fns';
 import { toast } from 'sonner';
+import { LoadFailed } from '../components/LoadFailed';
+import { isLoadFailure } from '../lib/loadError';
 import { Card, CardHeader, CardTitle, Button, Badge, LoadingSpinner, EmptyState } from '../components/ui';
 import { DateRangePicker } from '../components/ui/DateRangePicker';
 import { GeoChart } from '../components/ui/GeoChart';
@@ -42,6 +44,7 @@ export function FileAnalyticsPage() {
   const [deviceBreakdown, setDeviceBreakdown] = useState<FileDeviceBreakdown | null>(null);
   const [dateRange, setDateRange] = useState<DateRangeOpts>({ days: 30 });
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<unknown>(null);
 
   const loadData = useCallback(async (silent = false) => {
     if (!fileId) return;
@@ -54,12 +57,14 @@ export function FileAnalyticsPage() {
         filesApi.getFileDevices(fileId, dateRange),
       ]);
 
+      setLoadError(null);
       setSummary(fileSummary);
       setFileEvents(events);
       setGeoBreakdown(geo);
       setDeviceBreakdown(devices);
-    } catch {
-      // Graceful failure
+    } catch (err) {
+      // A background refresh keeps what is on screen; a first load shows why it failed.
+      if (!silent) setLoadError(err);
     } finally {
       setLoading(false);
     }
@@ -101,6 +106,17 @@ export function FileAnalyticsPage() {
     return (
       <div className="max-w-6xl mx-auto py-8 px-4">
         <LoadingSpinner />
+      </div>
+    );
+  }
+
+  if (!summary && isLoadFailure(loadError)) {
+    return (
+      <div className="max-w-6xl mx-auto py-8 px-4 space-y-6">
+        <Button variant="ghost" size="sm" onClick={() => navigate(-1)} leftIcon={<ArrowLeft className="h-4 w-4" />}>
+          Back
+        </Button>
+        <LoadFailed error={loadError} onRetry={() => void loadData()} what="this file's analytics" />
       </div>
     );
   }

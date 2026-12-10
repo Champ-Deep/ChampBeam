@@ -1,4 +1,5 @@
 import { useMemo, useState, useCallback } from 'react';
+import { linkShareUrl } from '../lib/linkUrl';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { LinkGenerator } from './LinkGenerator';
 import { PresetsManager } from './PresetsManager';
@@ -658,20 +659,21 @@ export function LinksPage() {
                             )}
                           </td>
 
-                          {/* Redirect URL */}
+                          {/* Redirect URL: the readable /s/{name} when the link has one */}
                           <td className="px-4 py-3 text-sm max-w-[180px]">
-                            {link.redirect_url ? (
+                            {linkShareUrl(link) ? (
                               <div className="flex items-center gap-1">
                                 <span
                                   className="font-mono text-xs text-slate-700 truncate max-w-[140px]"
-                                  title={link.redirect_url}
+                                  title={linkShareUrl(link) ?? undefined}
                                 >
-                                  {link.redirect_url}
+                                  {linkShareUrl(link)}
                                 </span>
                                 <button
-                                  onClick={() => copyToClipboard(link.redirect_url ?? '')}
+                                  onClick={() => copyToClipboard(linkShareUrl(link) ?? '')}
                                   className="text-slate-400 hover:text-brand-purple transition-colors flex-shrink-0"
-                                  title="Copy redirect URL"
+                                  title="Copy link"
+                                  aria-label="Copy link"
                                 >
                                   <Copy className="h-3.5 w-3.5" />
                                 </button>
@@ -703,8 +705,8 @@ export function LinksPage() {
                           {/* Actions */}
                           <td className="px-4 py-3 text-center">
                             <div className="flex items-center justify-center gap-1">
-                              {link.redirect_url && (
-                                <QrButton value={link.redirect_url} />
+                              {linkShareUrl(link) && (
+                                <QrButton value={linkShareUrl(link) ?? ''} />
                               )}
                               <button
                                 onClick={() => navigate(`/analytics/link/${link.link_id}`)}

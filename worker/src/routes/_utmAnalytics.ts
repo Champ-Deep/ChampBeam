@@ -93,6 +93,26 @@ const linkJson = (c: Ctx, hosts: Map<string, string>) => (l: Row) => ({
   short_code: (l.short_code as string | null) ?? null,
 });
 
+const linkRow = (c: Ctx, hosts: Map<string, string>) => {
+  const base = linkJson(c, hosts);
+  return (l: Row) => ({
+    ...base(l),
+    alias: (l.alias as string | null) ?? null,
+    anchor_text: l.anchor_text ?? null,
+    utm_source: l.utm_source ?? null,
+    utm_medium: l.utm_medium ?? null,
+    utm_campaign: l.utm_campaign ?? null,
+    utm_content: l.utm_content ?? null,
+    utm_term: l.utm_term ?? null,
+    project_name: l.project_name ?? null,
+    project_id: l.project_id ?? null,
+    click_count: num(l.click_count),
+    unique_clicks: num(l.unique_clicks),
+    first_clicked_at: isoUtc(l.first_clicked_at as string | null),
+    created_at: isoUtc(l.created_at as string | null),
+  });
+};
+
 function geoRows(level: string, rows: Row[]) {
   if (level === "region") {
     return rows.map((r) => ({ country: r.country, country_code: r.country_code, region: r.region, clicks: num(r.clicks) }));
@@ -268,25 +288,15 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
       w.params,
     );
     const hosts = await domainHosts(c, links.map((l) => l.domain_id as string | null));
-    const base = linkJson(c, hosts);
-    return c.json(
-      links.map((l) => ({
-        ...base(l),
-        alias: (l.alias as string | null) ?? null,
-        anchor_text: l.anchor_text ?? null,
-        utm_source: l.utm_source ?? null,
-        utm_medium: l.utm_medium ?? null,
-        utm_campaign: l.utm_campaign ?? null,
-        utm_content: l.utm_content ?? null,
-        utm_term: l.utm_term ?? null,
-        project_name: l.project_name ?? null,
-        project_id: l.project_id ?? null,
-        click_count: num(l.click_count),
-        unique_clicks: num(l.unique_clicks),
-        first_clicked_at: isoUtc(l.first_clicked_at as string | null),
-        created_at: isoUtc(l.created_at as string | null),
-      })),
-    );
+    return c.json(links.map(linkRow(c, hosts)));
+  });
+
+  /** One link with the same fields as a row of /analytics/links, whatever its age. */
+  router.get("/analytics/links/:link_id", async (c) => {
+    const user = await requireAuth(c);
+    const link = await getUserLink(c, c.req.param("link_id")!, user.userId, user.orgUuid);
+    const hosts = await domainHosts(c, [link.domain_id as string | null]);
+    return c.json(linkRow(c, hosts)(link as Row));
   });
 
   router.get("/analytics/performance", async (c) => {
