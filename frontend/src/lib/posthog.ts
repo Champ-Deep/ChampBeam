@@ -37,8 +37,10 @@ function assetHost(apiHost: string): string {
 }
 
 export function posthogConfig(env: Record<string, unknown> = import.meta.env ?? {}) {
-  const key = String(env.VITE_POSTHOG_KEY ?? '').trim()
-  const host = String(env.VITE_POSTHOG_HOST ?? '').trim().replace(/\/+$/, '') || DEFAULT_HOST
+  const rawKey = env.VITE_POSTHOG_KEY
+  const rawHost = env.VITE_POSTHOG_HOST
+  const key = (typeof rawKey === 'string' ? rawKey : '').trim()
+  const host = (typeof rawHost === 'string' ? rawHost : '').trim().replace(/\/+$/, '') || DEFAULT_HOST
   return { key, host, enabled: key.length > 0 }
 }
 
@@ -68,7 +70,8 @@ export function initPostHog(env: Record<string, unknown> = import.meta.env ?? {}
         owner.push([fn, ...args])
       }
     }
-    ph._i!.push([apiKey, config, name])
+    ph._i ??= []
+    ph._i.push([apiKey, config, name])
   }
   ph.__SV = 1
 
