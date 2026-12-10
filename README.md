@@ -10,7 +10,7 @@ The Python app in `backend/` is a legacy reference implementation. It is not wha
 
 ### Smart links
 
-A signed-in user gets a short link on `/s/{code}` and `/r/{code}`. A visit records geo, device, and referrer, then redirects. An optional alias makes the path readable (`/s/your-name`). Anyone can build a UTM-tagged URL without an account. The short link and its click history require a sign-in.
+A signed-in user gets a short link on `/s/{code}` and `/r/{code}`. A visit records geo, device, and referrer, then redirects. An optional alias makes the path readable (`/s/your-name`). Creating links in the app needs a sign-in. For integrations, `POST /api/v1/utm/generate` without credentials still returns the UTM-tagged URL, with no short link and no tracking.
 
 ### QR codes
 
@@ -18,7 +18,7 @@ A signed-in user gets a short link on `/s/{code}` and `/r/{code}`. A visit recor
 
 ### File tracking
 
-`POST /api/v1/files` starts an upload with or without an account. The file is served at `/f/{code}`, and each open is recorded (including a read receipt). Guest uploads expire (default 24 hours, `ANON_FILE_TTL_SECONDS`) and use a tighter size cap. Signed-in uploads count against `MAX_BYTES_PER_USER` (default 5 GiB) and do not use that expiry. Bytes live in the R2 binding `FILES`.
+Signed-in users upload files from the app (`POST /api/v1/files`). The file is served at `/f/{code}`, and each open is recorded (including a read receipt). Uploads count against `MAX_BYTES_PER_USER` (default 5 GiB). Bytes live in the R2 binding `FILES`. The app has no signed-out upload. The API still accepts an upload without credentials for integrations: those files expire (default 24 hours, `ANON_FILE_TTL_SECONDS`), use a tighter size cap, and are removed by the expiry cron.
 
 ### Pages
 

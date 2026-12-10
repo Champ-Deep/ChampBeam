@@ -45,12 +45,13 @@ describe('plural', () => {
 
 describe('visitorLabel', () => {
   it('is stable per key, differs across keys, and says how the visitor was identified', () => {
-    const a = visitorLabel('ip:203.0.113.7')!;
+    const a = visitorLabel('ip:203.0.113.7');
+    if (!a) throw new Error('expected a label');
     expect(a.label).toMatch(/^V-[0-9A-F]{6}$/);
-    expect(visitorLabel('ip:203.0.113.7')!.label).toBe(a.label);
-    expect(visitorLabel('ip:203.0.113.8')!.label).not.toBe(a.label);
+    expect(visitorLabel('ip:203.0.113.7')?.label).toBe(a.label);
+    expect(visitorLabel('ip:203.0.113.8')?.label).not.toBe(a.label);
     expect(a.how).toMatch(/IP address/);
-    expect(visitorLabel('3f1c2a9e-cookie')!.how).toMatch(/cookie/);
+    expect(visitorLabel('3f1c2a9e-cookie')?.how).toMatch(/cookie/);
     expect(visitorLabel(null)).toBeNull();
   });
 });
