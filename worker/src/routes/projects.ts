@@ -1,5 +1,5 @@
 /**
- * Project management API. Port of backend/app/api/v1/projects.py — mounted at
+ * Project management API. Port of backend/app/api/v1/projects.py: mounted at
  * /api/v1/projects.
  */
 import { Hono } from "hono";

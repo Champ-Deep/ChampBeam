@@ -4,7 +4,7 @@
  *
  *   MIME_KIND, KIND_CAP_BYTES, GUEST_KIND_CAP_BYTES, KIND_SERVE_MODE, classify()
  *   ensureStorage()                      (_ensure_storage)
- *   canonicalUuid(v)                     (Python UUID(v) — lenient, null if invalid)
+ *   canonicalUuid(v)                     (Python UUID(v): lenient, null if invalid)
  *   storageKey(userId, fileId, filename) (_storage_key)
  *   serveHost(db, settings, userId, domainId)   (_serve_host)
  *   buildServeUrl(host, shortCode, filename)    (_build_serve_url)
@@ -60,7 +60,7 @@ export const MIME_KIND: Record<string, string> = {
   "image/webp": FILE_KIND_IMAGE,
 };
 
-// Per-kind upload caps (authed users). Single source of truth — the Files and
+// Per-kind upload caps (authed users). Single source of truth: the Files and
 // Generator upload UIs render their size hints from these same numbers. HTML
 // is roomier than PDF/image because one-pagers inline their assets.
 export const KIND_CAP_BYTES: Record<string, number> = {
@@ -370,7 +370,7 @@ export function dateRange(days: number, startDate?: string | null, endDate?: str
 
 /**
  * Parse a JSON body (FastAPI 422 shapes via parseJson) and also return which
- * keys were actually sent — Pydantic's `model_fields_set`. With `optional`,
+ * keys were actually sent: Pydantic's `model_fields_set`. With `optional`,
  * an empty body yields null (`body: Optional[Model] = None`).
  */
 export async function parseBodyWithFields<S extends z.ZodType>(
