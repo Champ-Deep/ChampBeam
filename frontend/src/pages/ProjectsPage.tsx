@@ -33,7 +33,7 @@ export function ProjectsPage() {
     }
   }, []);
 
-  useEffect(() => { loadProjects(); }, [loadProjects]);
+  useEffect(() => { void loadProjects(); }, [loadProjects]);
 
   const handleSave = async () => {
     if (!form.name.trim()) {

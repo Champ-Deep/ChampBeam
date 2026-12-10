@@ -47,7 +47,7 @@ export function ContentLibraryPage() {
     onSuccess: async (res) => {
       await navigator.clipboard.writeText(res.share_url).catch(() => {});
       toast.success('Your share link is ready and copied to your clipboard.');
-      queryClient.invalidateQueries({ queryKey: ['content'] });
+      void queryClient.invalidateQueries({ queryKey: ['content'] });
     },
     onError: (err: unknown) => {
       const msg = apiErrorDetail(err);
@@ -65,7 +65,7 @@ export function ContentLibraryPage() {
     mutationFn: (id: string) => contentApi.remove(id),
     onSuccess: () => {
       toast.success('Content removed.');
-      queryClient.invalidateQueries({ queryKey: ['content'] });
+      void queryClient.invalidateQueries({ queryKey: ['content'] });
     },
   });
 
@@ -233,7 +233,7 @@ function ContentRow({
           )}
           {isVault && (
             <p className="text-xs text-slate-400 mt-1">
-              Live ChampVault asset — each share re-mints a fresh delivery link on open.
+              Live ChampVault asset. Each share re-mints a fresh delivery link on open.
             </p>
           )}
           {content.my_share && <MyShareRow url={content.my_share.share_url} opens={content.my_share.opens} />}
@@ -292,8 +292,10 @@ function MyShareRow({ url, opens }: { url: string; opens: number }) {
         type="button"
         className="text-green-700 hover:text-green-900"
         onClick={() => {
-          navigator.clipboard.writeText(url);
-          toast.success('Copied');
+          void navigator.clipboard.writeText(url).then(
+            () => toast.success('Copied'),
+            () => toast.error('Could not copy. Select the link and copy it manually.'),
+          );
         }}
         aria-label="Copy share link"
       >
@@ -347,7 +349,7 @@ function NewContentCard() {
       setDescription('');
       setCanonicalUrl('');
       setFileId('');
-      queryClient.invalidateQueries({ queryKey: ['content'] });
+      void queryClient.invalidateQueries({ queryKey: ['content'] });
     },
     onError: (err: unknown) => {
       const msg = apiErrorDetail(err);
@@ -472,7 +474,7 @@ function ChampVaultPicker() {
     onSuccess: (_res, asset) => {
       setAdded((prev) => new Set(prev).add(asset.id));
       toast.success('Added to the library.');
-      queryClient.invalidateQueries({ queryKey: ['content'] });
+      void queryClient.invalidateQueries({ queryKey: ['content'] });
     },
     onError: (err: unknown) => {
       const msg = apiErrorDetail(err);
@@ -534,7 +536,7 @@ function ChampVaultPicker() {
         )}
       </div>
       <p className="mt-2 text-xs text-slate-500">
-        Added assets stay in sync — each share re-mints a fresh delivery link on open.
+        Added assets stay in sync. Each share re-mints a fresh delivery link on open.
       </p>
     </div>
   );

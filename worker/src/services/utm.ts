@@ -1,5 +1,5 @@
 /**
- * UTM service — port of backend/app/services/utm_service.py.
+ * UTM service: port of backend/app/services/utm_service.py.
  *
  * URL generation, bulk CSV processing, link recording, click/view recording
  * and background geo/company enrichment of click events.
@@ -419,7 +419,7 @@ export async function consumeLinkView(db: Db, linkId: string, ipAddress: string 
     .all();
   if (updated.length > 0) return "ok";
 
-  // Blocked — classify for the expired-page message.
+  // Blocked: classify for the expired-page message.
   const link = await db
     .select({ revokedAt: linkClicks.revokedAt, expiresAt: linkClicks.expiresAt })
     .from(linkClicks)
@@ -551,7 +551,7 @@ export async function lastFileViewAt(db: Db, fileId: string, visitorId: string):
 // ---------------------------------------------------------------------------
 /**
  * Resolve GeoIP + VPN/ASN + company intent, then update the click event. Geo and
- * company enrichment are independent — either can land on its own. Pass the
+ * company enrichment are independent: either can land on its own. Pass the
  * `cf` geo captured during the request (request.cf is gone by the time a
  * waitUntil task runs).
  */
@@ -597,7 +597,7 @@ async function storeEnrichment(
     });
   }
   // The event row is inserted (and awaited) before the response, so it is
-  // always visible here — no retry loop needed as in the Python.
+  // always visible here: no retry loop needed as in the Python.
   // Re-classify now that VPN and company type are known (the insert only had the ASN).
   const row = await deps.db
     .select({ isScanner: clickEvents.isScanner, deviceType: clickEvents.deviceType })

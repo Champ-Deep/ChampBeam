@@ -99,8 +99,10 @@ function FileResultCard({ file }: { file: SharedFile }) {
   const viewCount = data?.view_count ?? 0;
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(file.serveUrl);
-    toast.success('Link copied');
+    void navigator.clipboard.writeText(file.serveUrl).then(
+      () => toast.success('Link copied'),
+      () => toast.error('Could not copy. Select the link and copy it manually.'),
+    );
   };
 
   return (
@@ -308,7 +310,7 @@ export function ShareFileCreator({
     } catch {
       // ignore sniff errors; the upload path validates types anyway
     }
-    handleFile(file);
+    void handleFile(file);
   };
 
   return (
@@ -343,7 +345,7 @@ export function ShareFileCreator({
             onShareAsFile={() => {
               const f = htmlFile;
               setHtmlFile(null);
-              handleFile(f);
+              void handleFile(f);
             }}
             onPublished={(page) => setPublishedPage(page)}
           />
@@ -480,7 +482,7 @@ function HtmlAsPageCreator({
           />
           <p className="text-xs text-slate-500 mt-1 font-mono">/p/{slug || 'your-page'}</p>
           {slug && !slugValid && (
-            <p className="text-xs text-red-600 mt-1">Use 3–60 lowercase letters, numbers and hyphens.</p>
+            <p className="text-xs text-red-600 mt-1">Use 3 to 60 lowercase letters, numbers and hyphens.</p>
           )}
         </div>
       </div>
@@ -584,8 +586,10 @@ export function RecentFilesCard({
                     size="sm"
                     className="h-7 px-2"
                     onClick={() => {
-                      navigator.clipboard.writeText(urlFor(f));
-                      toast.success('Copied');
+                      void navigator.clipboard.writeText(urlFor(f)).then(
+                        () => toast.success('Copied'),
+                        () => toast.error('Could not copy. Select the link and copy it manually.'),
+                      );
                     }}
                     title="Copy link"
                   >

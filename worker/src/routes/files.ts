@@ -1,5 +1,5 @@
 /**
- * Port of backend/app/api/v1/files.py — mounted at /api/v1/files.
+ * Port of backend/app/api/v1/files.py: mounted at /api/v1/files.
  *
  * File hosting: upload + manage assets served on /f/{code} (the public serve
  * routes live in routes/filesServe.ts).

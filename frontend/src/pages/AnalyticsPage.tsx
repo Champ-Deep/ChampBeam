@@ -157,7 +157,7 @@ function LinkAnalyticsOverview() {
     }
   }, [projectId, dateRange]);
 
-  useEffect(() => { loadDashboard(); }, [loadDashboard]);
+  useEffect(() => { void loadDashboard(); }, [loadDashboard]);
 
   // Load links for the Links tab
   const loadLinks = useCallback(async () => {
@@ -176,15 +176,15 @@ function LinkAnalyticsOverview() {
   }, [projectId]);
 
   useEffect(() => {
-    if (activeTab === 'links') loadLinks();
+    if (activeTab === 'links') void loadLinks();
   }, [activeTab, loadLinks]);
 
   useEffect(() => {
-    if (activeTab === 'projects' && !projectsTabLoaded) loadProjectOverviews();
+    if (activeTab === 'projects' && !projectsTabLoaded) void loadProjectOverviews();
   }, [activeTab, projectsTabLoaded, loadProjectOverviews]);
 
   useEffect(() => {
-    if (activeTab === 'campaigns') loadCampaigns();
+    if (activeTab === 'campaigns') void loadCampaigns();
   }, [activeTab, loadCampaigns]);
 
   const handleGeoLevelChange = async (level: 'country' | 'region' | 'city') => {
@@ -595,9 +595,12 @@ function LinkAnalyticsOverview() {
                     key={project.id}
                     className="cursor-pointer hover:shadow-md transition-shadow"
                     onClick={() => navigate(`/projects/${project.id}`)}
+                    role="link"
+                    tabIndex={0}
+                    onKeyDown={(e) => { if (e.key === 'Enter') void navigate(`/projects/${project.id}`); }}
                   >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
                         <div className="w-10 h-10 bg-brand-purple/10 rounded-lg flex items-center justify-center">
                           <FolderOpen className="w-5 h-5 text-brand-purple" />
                         </div>
@@ -608,7 +611,7 @@ function LinkAnalyticsOverview() {
                           )}
                         </div>
                       </div>
-                      <div className="flex items-center gap-8 text-sm">
+                      <div className="flex items-center gap-4 sm:gap-8 text-sm">
                         <div className="text-center">
                           <div className="flex items-center gap-1 text-slate-500">
                             <Link2 className="h-3.5 w-3.5" /> Links
@@ -699,9 +702,12 @@ function LinkAnalyticsOverview() {
                     key={c.campaign}
                     className="cursor-pointer hover:shadow-md transition-shadow"
                     onClick={() => navigate(`/campaigns/${encodeURIComponent(c.campaign)}`)}
+                    role="link"
+                    tabIndex={0}
+                    onKeyDown={(e) => { if (e.key === 'Enter') void navigate(`/campaigns/${encodeURIComponent(c.campaign)}`); }}
                   >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
                         <div className="w-10 h-10 bg-brand-purple/10 rounded-lg flex items-center justify-center">
                           <Megaphone className="w-5 h-5 text-brand-purple" />
                         </div>
@@ -714,7 +720,7 @@ function LinkAnalyticsOverview() {
                           </p>
                         </div>
                       </div>
-                      <div className="flex items-center gap-8 text-sm">
+                      <div className="flex items-center gap-4 sm:gap-8 text-sm">
                         <div className="text-center">
                           <div className="flex items-center gap-1 text-slate-500">
                             <Link2 className="h-3.5 w-3.5" /> Links
