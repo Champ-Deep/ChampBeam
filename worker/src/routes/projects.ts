@@ -15,6 +15,7 @@ import {
   deleteProject,
   getProject,
   getProjectStats,
+  getProjectStatsForUser,
   listProjects,
   updateProject,
 } from "../services/project";
@@ -47,11 +48,9 @@ function projectOut(p: Project, stats: { link_count: number; total_clicks: numbe
 router.get("/", async (c) => {
   const user = await requireAuth(c);
   const db = c.var.db;
-  const out = [];
-  for (const p of await listProjects(db, user.userId)) {
-    out.push(projectOut(p, await getProjectStats(db, p.id)));
-  }
-  return c.json(out);
+  const list = await listProjects(db, user.userId);
+  const stats = await getProjectStatsForUser(db, user.userId);
+  return c.json(list.map((p) => projectOut(p, stats.get(p.id))));
 });
 
 /** Create a new project. */
