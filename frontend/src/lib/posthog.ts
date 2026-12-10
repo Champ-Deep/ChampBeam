@@ -61,9 +61,9 @@ export function initPostHog(env: Record<string, unknown> = import.meta.env ?? {}
 
     const target = ph
     for (const method of STUB_METHODS) {
-      const parts = method.split('.')
-      const owner = (parts.length === 2 ? ((target[parts[0]] ??= []) as PostHogStub) : target)
-      const fn = parts.length === 2 ? parts[1] : method
+      const [head = method, tail] = method.split('.')
+      const owner = (tail !== undefined ? ((target[head] ??= []) as PostHogStub) : target)
+      const fn = tail ?? method
       owner[fn] = (...args: unknown[]) => {
         owner.push([fn, ...args])
       }
