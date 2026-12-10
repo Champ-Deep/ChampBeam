@@ -9,6 +9,8 @@
  * credentials are configured) -> POST /{id}/finalize -> GET /{id}/status.
  */
 import { Hono } from "hono";
+import { REAL_CLICK } from "./_utmHelpers";
+import { visitorKey } from "../services/utm";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { AppEnv, Ctx } from "../env";
@@ -521,6 +523,8 @@ router.put("/:file_id/access", async (c) => {
 router.get("/:file_id/leads", async (c) => {
   const user = await requireAuth(c);
   const asset = await getOwnedFile(c, c.req.param("file_id"), user.userId);
+  // Visitor emails and IPs on an org host belong to the org: a removed or viewer-demoted owner reads none of them.
+  await assertDomainEditable(c.var.db, user, asset.domainId);
   const rows = await c.var.db
     .select()
     .from(accessLeads)
@@ -566,9 +570,11 @@ async function analyticsScope(c: Ctx) {
   const q = parseQuery(c, AnalyticsQuery);
   const user = await requireAuth(c);
   const asset = await getOwnedFile(c, c.req.param("file_id") ?? "", user.userId);
+  await assertDomainEditable(c.var.db, user, asset.domainId);
   const [start, end] = dateRange(q.days ?? 30, q.start_date, q.end_date);
   const where = and(
     eq(clickEvents.fileId, asset.id),
+    sql.raw(REAL_CLICK.replaceAll("ce.", "click_events.")),
     sql`${clickEvents.clickedAt} >= ${start}`,
     sql`${clickEvents.clickedAt} <= ${end}`,
   );
@@ -610,6 +616,7 @@ router.get("/:file_id/events", async (c) => {
   return c.json(
     events.map((e) => ({
       id: e.id,
+      visitor_key: visitorKey(e.visitorId, e.ipAddress),
       ip_address: e.ipAddress,
       device_type: e.deviceType,
       browser: e.browser,
@@ -622,6 +629,9 @@ router.get("/:file_id/events", async (c) => {
       is_vpn: !!e.isVpn,
       asn_org: e.asnOrg,
       clicked_at: isoUtc(e.clickedAt),
+      company_name: e.companyName ?? null,
+      company_domain: e.companyDomain ?? null,
+      company_type: e.companyType ?? null,
     })),
   );
 });
