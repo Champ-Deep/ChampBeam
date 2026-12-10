@@ -13,6 +13,7 @@ import { Card, CardHeader, CardTitle, Badge, Button, LoadingSpinner, EmptyState 
 import { DateRangePicker } from '../components/ui/DateRangePicker';
 import { ExportButton } from '../components/ui/ExportButton';
 import { GeoChart } from '../components/ui/GeoChart';
+import { plural } from '../lib/format';
 import { JourneysSection } from '../components/JourneysSection';
 import { utmApi } from '../api/utm';
 import type {
@@ -29,7 +30,7 @@ const TABS: Tab[] = ['dashboard', 'projects', 'links', 'campaigns'];
 
 export function AnalyticsPage() {
   const [params] = useSearchParams();
-  return <>{params.has('tab') ? <><div className="cb-workspace !pb-0"><Link to="/analytics">Back to Files and Pages analytics</Link></div><LinkAnalyticsOverview /></> : <div className="cb-workspace"><div className="beam-section-top"><h1>Analytics</h1><Link to="/analytics?tab=dashboard">Link and UTM analytics</Link></div><AssetAnalytics /></div>}</>;
+  return <>{params.has('tab') ? <><div className="cb-workspace !pb-0"><Link className="inline-flex items-center pointer-coarse:min-h-11" to="/analytics">Back to Files and Pages analytics</Link></div><LinkAnalyticsOverview /></> : <div className="cb-workspace"><div className="beam-section-top"><h1>Analytics</h1><Link to="/analytics?tab=dashboard">Link and UTM analytics</Link></div><AssetAnalytics /></div>}</>;
 }
 
 function LinkAnalyticsOverview() {
@@ -401,7 +402,7 @@ function LinkAnalyticsOverview() {
                 <CardHeader>
                   <CardTitle>Geographic Breakdown</CardTitle>
                   {geoData.length > 0 && (
-                    <span className="text-sm text-slate-500">{geoData.length} locations</span>
+                    <span className="text-sm text-slate-500">{plural(geoData.length, 'location')}</span>
                   )}
                 </CardHeader>
                 <GeoChart data={geoData} level={geoLevel} onLevelChange={handleGeoLevelChange} />
@@ -540,7 +541,7 @@ function LinkAnalyticsOverview() {
                                 </span>
                               )}
                               {!link.utm_source && !link.utm_medium && !link.utm_campaign && (
-                                <span className="text-gray-400">--</span>
+                                <span className="text-gray-500">--</span>
                               )}
                             </div>
                           </td>
@@ -548,7 +549,7 @@ function LinkAnalyticsOverview() {
                             {link.project_name ? (
                               <Badge variant="info" size="sm">{link.project_name}</Badge>
                             ) : (
-                              <span className="text-gray-400 text-xs">--</span>
+                              <span className="text-gray-500 text-xs">--</span>
                             )}
                           </td>
                           <td className="px-4 py-3 text-sm text-gray-900 font-semibold text-right">

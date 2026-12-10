@@ -15,7 +15,7 @@ import { JourneysSection } from '../components/JourneysSection';
 import { pagesApi } from '../api/pages';
 import type { BeamPage, PageAnalytics, PageTimelineEvent } from '../api/pages';
 import type { DateRangeOpts, GeoBreakdownItem, DeviceBreakdown } from '../api/utm';
-import { formatDwell, formatRelative } from '../lib/format';
+import { formatDwell, formatRelative, plural } from '../lib/format';
 
 const TOOLTIP_STYLE = {
   backgroundColor: 'white',
@@ -164,7 +164,7 @@ export function PageAnalyticsPage() {
             </div>
             <div className="mt-2 flex items-center gap-2 bg-slate-50 border border-slate-200 rounded px-2 py-1 w-fit max-w-full">
               <code className="text-xs font-mono text-slate-900 break-all">{page.url}</code>
-              <button type="button" onClick={handleCopyUrl} className="text-slate-400 hover:text-slate-700 flex-shrink-0" aria-label="Copy page URL">
+              <button type="button" onClick={handleCopyUrl} className="text-slate-500 hover:text-slate-700 flex-shrink-0" aria-label="Copy page URL">
                 <Copy className="h-3.5 w-3.5" />
               </button>
             </div>
@@ -204,7 +204,7 @@ export function PageAnalyticsPage() {
                 </BarChart>
               </ResponsiveContainer>
             ) : (
-              <div className="flex items-center justify-center h-full text-gray-400">
+              <div className="flex items-center justify-center h-full text-gray-500">
                 <div className="text-center"><Monitor className="w-10 h-10 mx-auto mb-2 opacity-40" /><p>No device data yet</p></div>
               </div>
             )}
@@ -225,7 +225,7 @@ export function PageAnalyticsPage() {
                 </BarChart>
               </ResponsiveContainer>
             ) : (
-              <div className="flex items-center justify-center h-full text-gray-400">
+              <div className="flex items-center justify-center h-full text-gray-500">
                 <div className="text-center"><Globe className="w-10 h-10 mx-auto mb-2 opacity-40" /><p>No browser data yet</p></div>
               </div>
             )}
@@ -237,9 +237,9 @@ export function PageAnalyticsPage() {
         <CardHeader>
           <CardTitle>Geo Breakdown</CardTitle>
           {geoBreakdown.length > 0 ? (
-            <span className="text-sm text-slate-500">{geoBreakdown.length} locations</span>
+            <span className="text-sm text-slate-500">{plural(geoBreakdown.length, 'location')}</span>
           ) : (
-            <span className="text-xs text-slate-400">Geo data requires non-localhost traffic</span>
+            <span className="text-xs text-slate-500">Geo data requires non-localhost traffic</span>
           )}
         </CardHeader>
         <GeoChart data={geoBreakdown} level={geoLevel} onLevelChange={handleGeoLevelChange} />
@@ -273,7 +273,7 @@ export function PageAnalyticsPage() {
                       <td className="px-4 py-3 text-sm text-slate-600 whitespace-nowrap">{formatRelative(event.ts, '--')}</td>
                       <td className="px-4 py-3 text-xs font-mono text-slate-600 whitespace-nowrap">{event.ip || '--'}</td>
                       <td className="px-4 py-3 text-sm text-slate-700" title={event.company_domain || undefined}>
-                        {event.company_name || <span className="text-gray-300">--</span>}
+                        {event.company_name || <span className="text-gray-500">--</span>}
                       </td>
                       <td className="px-4 py-3 text-sm text-slate-700">
                         {event.city && event.country ? `${event.city}, ${event.country}` : event.country || event.city || '--'}
@@ -281,17 +281,17 @@ export function PageAnalyticsPage() {
                       <td className="px-4 py-3 text-sm text-slate-600">
                         {event.device_type ? (
                           <span className="inline-flex items-center gap-1.5">
-                            <DeviceIcon type={event.device_type} className="w-3.5 h-3.5 text-slate-400" />
+                            <DeviceIcon type={event.device_type} className="w-3.5 h-3.5 text-slate-500" />
                             {event.device_type}
                           </span>
                         ) : '--'}
                       </td>
                       <td className="px-4 py-3 text-sm text-slate-600">{event.browser || '--'}</td>
                       <td className="px-4 py-3 text-sm text-slate-500 max-w-[220px] truncate" title={event.ref ?? undefined}>
-                        {event.ref ?? <span className="text-gray-300">-</span>}
+                        {event.ref ?? <span className="text-gray-500">-</span>}
                       </td>
                       <td className="px-4 py-3 text-center">
-                        {event.is_vpn ? <Badge variant="danger" size="sm">VPN</Badge> : <span className="text-gray-300">-</span>}
+                        {event.is_vpn ? <Badge variant="danger" size="sm">VPN</Badge> : <span className="text-gray-500">-</span>}
                       </td>
                     </tr>
                   );
@@ -301,7 +301,7 @@ export function PageAnalyticsPage() {
           </div>
         ) : (
           <div className="px-6 pb-6">
-            <div className="flex items-center justify-center h-32 text-gray-400">
+            <div className="flex items-center justify-center h-32 text-gray-500">
               <div className="text-center"><Eye className="w-8 h-8 mx-auto mb-2 opacity-40" /><p>No activity recorded yet</p></div>
             </div>
           </div>

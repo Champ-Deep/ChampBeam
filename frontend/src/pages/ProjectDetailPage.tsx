@@ -4,6 +4,7 @@ import { ArrowLeft, Copy, BarChart3, Link2, Plus, FolderInput, X } from 'lucide-
 import { toast } from 'sonner';
 import { Card, Button, EmptyState, LoadingSpinner } from '../components/ui';
 import { utmApi } from '../api/utm';
+import { plural } from '../lib/format';
 import type { LinkPerformanceItem, Project } from '../api/utm';
 
 export function ProjectDetailPage() {
@@ -155,7 +156,7 @@ export function ProjectDetailPage() {
                     </p>
                     <p className="text-xs text-slate-500">
                       {[link.utm_source, link.utm_medium, link.utm_campaign].filter(Boolean).join(' / ') || 'No UTM params'}
-                      {' \u2022 '}{link.click_count} clicks
+                      {' \u2022 '}{plural(link.click_count, 'click')}
                     </p>
                   </div>
                   <Button

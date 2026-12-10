@@ -65,6 +65,7 @@ import { RollText } from "@/components/ui/geo-traceroute-utils/roll-text";
 import { Sparks } from "@/components/ui/geo-traceroute-utils/sparks";
 import { useControllableState } from "@/components/ui/geo-traceroute-utils/use-controllable-state";
 import { cn } from "@/lib/utils";
+import { plural } from "@/lib/format";
 
 /** One hop of a traceroute: the router that answered (or did not), where it is, and the round-trip time of each probe. */
 export interface TraceHop {
@@ -433,7 +434,7 @@ export function GeoTraceroute({
       ? `, ${(formatMetric ?? formatRtt)(current.total)}${formatMetric ? "" : " ms"}`
       : ", no reply from the last hop";
     setAnnouncement(
-      `${title} to ${targetText} complete: ${current.rows.length} hops${rtt}.`,
+      `${title} to ${targetText} complete: ${plural(current.rows.length, "hop")}${rtt}.`,
     );
   }
 
@@ -1537,7 +1538,7 @@ function rowLabel(row: HopRow) {
 
 function probeLabel(marks: readonly boolean[]) {
   const answered = marks.filter(Boolean).length;
-  return `${answered} of ${marks.length} probes answered`;
+  return `${answered} of ${plural(marks.length, "probe")} answered`;
 }
 
 /* Map view, markers and labels ---------------------------------------------------------------------- */

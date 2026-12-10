@@ -10,6 +10,7 @@ import {
 import { formatDistanceToNow } from 'date-fns';
 import { toast } from 'sonner';
 import { Card, CardHeader, CardTitle, Button, Badge, LoadingSpinner, EmptyState } from '../components/ui';
+import { plural, visitorLabel } from '../lib/format';
 import { DateRangePicker } from '../components/ui/DateRangePicker';
 import { GeoChart } from '../components/ui/GeoChart';
 import { JourneysSection } from '../components/JourneysSection';
@@ -175,7 +176,7 @@ export function FileAnalyticsPage() {
                 <button
                   type="button"
                   onClick={handleCopyServeUrl}
-                  className="text-slate-400 hover:text-slate-700 flex-shrink-0"
+                  className="text-slate-500 hover:text-slate-700 flex-shrink-0"
                   aria-label="Copy serve URL"
                   title="Copy serve URL"
                 >
@@ -299,7 +300,7 @@ export function FileAnalyticsPage() {
                 </BarChart>
               </ResponsiveContainer>
             ) : (
-              <div className="flex items-center justify-center h-full text-gray-400">
+              <div className="flex items-center justify-center h-full text-gray-500">
                 <div className="text-center">
                   <Monitor className="w-10 h-10 mx-auto mb-2 opacity-40" />
                   <p>No device data yet</p>
@@ -341,7 +342,7 @@ export function FileAnalyticsPage() {
                 </BarChart>
               </ResponsiveContainer>
             ) : (
-              <div className="flex items-center justify-center h-full text-gray-400">
+              <div className="flex items-center justify-center h-full text-gray-500">
                 <div className="text-center">
                   <Globe className="w-10 h-10 mx-auto mb-2 opacity-40" />
                   <p>No browser data yet</p>
@@ -358,10 +359,10 @@ export function FileAnalyticsPage() {
           <CardTitle>Geo Breakdown</CardTitle>
           {geoBreakdown.length > 0 ? (
             <span className="text-sm text-slate-500">
-              {geoBreakdown.length} locations
+              {plural(geoBreakdown.length, 'location')}
             </span>
           ) : (
-            <span className="text-xs text-slate-400">
+            <span className="text-xs text-slate-500">
               Geo data requires non-localhost traffic
             </span>
           )}
@@ -380,15 +381,16 @@ export function FileAnalyticsPage() {
               </span>
             )}
           </CardHeader>
+            {fileEvents.length > 0 && <p className="pb-2 text-xs text-slate-500 lg:hidden">Scroll the table sideways for Company, Country, Device and more.</p>}
         </div>
 
         {fileEvents.length > 0 ? (
-          <div className="max-h-96 overflow-y-auto">
+          <div className="max-h-96 overflow-auto" tabIndex={0} role="region" aria-label="Recent events, scrolls sideways">
             <table className="w-full">
               <thead className="bg-gray-50 sticky top-0 z-10">
                 <tr>
                   <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Time</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Visitor</th>
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" title="Same label, same visitor: by browser cookie, or by IP address when there is none">Visitor</th>
                   <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">IP</th>
                   <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Company</th>
                   <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Country</th>
@@ -407,15 +409,15 @@ export function FileAnalyticsPage() {
                         ? formatDistanceToNow(new Date(event.clicked_at), { addSuffix: true })
                         : '--'}
                     </td>
-                    <td className="px-4 py-3 text-xs font-mono text-slate-600 whitespace-nowrap" title={event.visitor_key || undefined}>{event.visitor_key ? (event.visitor_key.startsWith('ip:') ? 'by IP' : event.visitor_key.slice(0, 8)) : '--'}</td>
+                    <td className="px-4 py-3 text-xs font-mono text-slate-600 whitespace-nowrap" title={visitorLabel(event.visitor_key)?.how}>{visitorLabel(event.visitor_key)?.label ?? '--'}</td>
                     <td className="px-4 py-3 text-xs font-mono text-slate-600 whitespace-nowrap">{event.ip_address || '--'}</td>
                     <td className="px-4 py-3 text-sm text-slate-700" title={event.company_domain || undefined}>
-                      {event.company_name || <span className="text-gray-300">--</span>}
+                      {event.company_name || <span className="text-gray-500">--</span>}
                     </td>
                     <td className="px-4 py-3 text-sm text-slate-700">
                       <span className="inline-flex items-center gap-1.5">
                         {event.country_code && (
-                          <span className="text-xs font-mono text-slate-400">{event.country_code}</span>
+                          <span className="text-xs font-mono text-slate-500">{event.country_code}</span>
                         )}
                         {event.country || '--'}
                       </span>
@@ -427,7 +429,7 @@ export function FileAnalyticsPage() {
                     </td>
                     <td className="px-4 py-3 text-sm text-slate-600">
                       <span className="inline-flex items-center gap-1.5">
-                        <DeviceIcon type={event.device_type} className="w-3.5 h-3.5 text-slate-400" />
+                        <DeviceIcon type={event.device_type} className="w-3.5 h-3.5 text-slate-500" />
                         {event.device_type || '--'}
                       </span>
                     </td>
@@ -443,24 +445,24 @@ export function FileAnalyticsPage() {
                               return event.referrer;
                             }
                           })()
-                        : <span className="text-gray-300">direct</span>}
+                        : <span className="text-gray-500">direct</span>}
                     </td>
                     <td className="px-4 py-3 text-center">
                       {event.is_vpn ? (
                         <div className="inline-flex items-center gap-1.5">
                           <Badge variant="danger" size="sm">VPN</Badge>
                           {event.asn_org && (
-                            <span className="text-xs text-gray-400" title={event.asn_org}>
+                            <span className="text-xs text-gray-500" title={event.asn_org}>
                               {event.asn_org.length > 20 ? event.asn_org.slice(0, 20) + '...' : event.asn_org}
                             </span>
                           )}
                         </div>
                       ) : event.asn_org ? (
-                        <span className="text-xs text-gray-400" title={event.asn_org}>
+                        <span className="text-xs text-gray-500" title={event.asn_org}>
                           {event.asn_org.length > 20 ? event.asn_org.slice(0, 20) + '...' : event.asn_org}
                         </span>
                       ) : (
-                        <span className="text-gray-300">-</span>
+                        <span className="text-gray-500">-</span>
                       )}
                     </td>
                   </tr>
@@ -470,7 +472,7 @@ export function FileAnalyticsPage() {
           </div>
         ) : (
           <div className="px-6 pb-6">
-            <div className="flex items-center justify-center h-32 text-gray-400">
+            <div className="flex items-center justify-center h-32 text-gray-500">
               <div className="text-center">
                 <Eye className="w-8 h-8 mx-auto mb-2 opacity-40" />
                 <p>No opens recorded yet</p>

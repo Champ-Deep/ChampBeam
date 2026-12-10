@@ -56,7 +56,8 @@ function Chrome({ children }: { children: React.ReactNode }) {
     return (
       <div className="flex min-h-screen flex-col md:flex-row">
         <Sidebar />
-        <main id="main-content" className="min-w-0 flex-1">{children}</main>
+        {/* pb-24: the last content can always scroll clear of the floating assistant button */}
+        <main id="main-content" className="min-w-0 flex-1 pb-24">{children}</main>
         <AssistantLauncher isAuthenticated />
       </div>
     );

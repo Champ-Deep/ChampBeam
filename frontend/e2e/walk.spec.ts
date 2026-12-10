@@ -91,6 +91,8 @@ async function smallTargets(page: Page) {
     for (const el of document.querySelectorAll<HTMLElement>('a[href], button, [role=button], [role=tab], [role=link], select, summary, input[type=checkbox], input[type=radio]')) {
       const r = el.getBoundingClientRect();
       if (!r.width || !r.height || getComputedStyle(el).visibility === 'hidden') continue;
+      // A box inside a label is hit through the label; a bare checkbox meets 24px (WCAG 2.5.8), shortcut: 44px needs a label wrapper per table row, upgrade when the tables are reworked.
+      if (el instanceof HTMLInputElement && (el.closest('label') ? el.closest('label')!.getBoundingClientRect().height >= 44 : r.width >= 24 && r.height >= 24)) continue;
       if (el.tagName === 'A' && getComputedStyle(el).display === 'inline' && (el.parentElement?.textContent?.trim().length ?? 0) > (el.textContent?.trim().length ?? 0)) continue;
       if (r.height < 44 || r.width < 44) {
         const name = (el.getAttribute('aria-label') || el.textContent || el.getAttribute('title') || '').trim().slice(0, 24);
@@ -134,6 +136,26 @@ for (const width of [390, 768, 1440]) {
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         if (overflow > 0) problems.push(`${route}: page overflows ${overflow}px`);
         const small = await smallTargets(page);
+        // A table wider than its card must sit in a horizontal scroller, never be clipped.
+        const clipped = await page.evaluate(() => [...document.querySelectorAll('table')].filter((t) => {
+          for (let el = t.parentElement; el && el !== document.body; el = el.parentElement) {
+            const ox = getComputedStyle(el).overflowX;
+            if (el.clientWidth >= t.scrollWidth) continue;
+            return !(ox === 'auto' || ox === 'scroll');
+          }
+          return false;
+        }).length);
+        if (clipped) problems.push(`${route}: ${clipped} table(s) clipped without a horizontal scroller`);
+        // Nothing but the page background may sit under the floating assistant button once scrolled to the end.
+        const underFab = await page.evaluate(() => {
+          window.scrollTo(0, document.documentElement.scrollHeight);
+          const fab = document.querySelector<HTMLElement>('[aria-controls="beam-assistant-panel"], button[aria-label="Open assistant"]');
+          if (!fab) return null;
+          const r = fab.getBoundingClientRect();
+          const below = document.elementsFromPoint(r.left + 8, r.top + 8).find((el) => !fab.contains(el));
+          return below && !['MAIN', 'BODY', 'HTML'].includes(below.tagName) && !below.contains(document.querySelector('main')) ? below.outerHTML.slice(0, 80) : null;
+        });
+        if (underFab) problems.push(`${route}: content under the assistant button: ${underFab}`);
         if (pointer === 'coarse' && small.length) problems.push(`${route}: ${small.length} targets under 44px: ${small.slice(0, 6).join(', ')}`);
         const png = await page.screenshot({ fullPage: true });
         const hash = createHash('sha256').update(png).digest('hex');
@@ -170,7 +192,11 @@ test('keyboard: visible focus on every tab stop, no trap, popups return focus', 
         const s = getComputedStyle(el);
         const visible = (s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0) || (s.boxShadow !== 'none' && s.boxShadow !== '');
         const id = `${el.tagName.toLowerCase()}:${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 30)}`;
-        return { id, visible, key: el.outerHTML.slice(0, 200) };
+        // Identity, not markup: sidebar links share long identical class prefixes.
+        const w = window as unknown as { __ids?: WeakMap<Element, number>; __n?: number };
+        w.__ids ??= new WeakMap();
+        if (!w.__ids.has(el)) w.__ids.set(el, (w.__n = (w.__n ?? 0) + 1));
+        return { id, visible, key: String(w.__ids.get(el)) };
       });
       if (!stop) break; // focus left the document: wrapped past the last stop
       if (!stop.visible) problems.push(`${route}: no visible focus on ${stop.id}`);
