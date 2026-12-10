@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { existsSync } from 'node:fs';
 
 // E2E targets a DEPLOYED instance (Railway backend + Vercel frontend) or a local
 // preview — never a mock. Point it with env vars:
@@ -12,7 +13,8 @@ const baseURL = process.env.E2E_BASE_URL || undefined;
 
 // Use the environment's pre-installed Chromium (no download). The symlink
 // resolves to the chrome binary; override with PLAYWRIGHT_CHROMIUM if needed.
-const executablePath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
+// Falls back to Playwright's own download where that path does not exist (macOS, CI).
+const executablePath = process.env.PLAYWRIGHT_CHROMIUM || (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
 
 export default defineConfig({
   testDir: './e2e',
