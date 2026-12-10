@@ -12,7 +12,10 @@ const baseURL = process.env.E2E_BASE_URL || undefined;
 
 // Use the environment's pre-installed Chromium (no download). The symlink
 // resolves to the chrome binary; override with PLAYWRIGHT_CHROMIUM if needed.
-const executablePath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
+// PLAYWRIGHT_BUNDLED=1 (CI) uses the Chromium that `npx playwright install` downloads.
+const executablePath = process.env.PLAYWRIGHT_BUNDLED
+  ? undefined
+  : process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
 
 export default defineConfig({
   testDir: './e2e',
