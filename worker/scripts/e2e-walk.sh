@@ -9,10 +9,11 @@ cd "$(dirname "$0")/.."
 
 PORT="${PORT:-8798}"
 BASE="http://127.0.0.1:${PORT}"
-PERSIST="${PERSIST:-.wrangler/e2e-walk}"
+# A fresh local D1 and results folder per run, never a delete. shortcut: old runs pile up under .wrangler/ and e2e-walk-results/, clear them by hand.
+RUN="$(date +%Y%m%d-%H%M%S)"
+PERSIST="${PERSIST:-.wrangler/e2e-walk-$RUN}"
 
 [ -f .dev.vars ] || cp .dev.vars.example .dev.vars
-rm -rf "$PERSIST"
 npx wrangler d1 migrations apply champbeam --local --persist-to "$PERSIST" >/dev/null
 [ -f ../frontend/dist/index.html ] || npm --prefix ../frontend run build
 
@@ -27,5 +28,4 @@ for _ in $(seq 1 90); do grep -q "Ready on" "$LOG" && break; sleep 1; done
 grep -q "Ready on" "$LOG" || { cat "$LOG"; echo "wrangler dev did not start" >&2; exit 1; }
 
 cd ../frontend
-rm -rf e2e-walk-results
-E2E_BASE_URL="$BASE" E2E_WALK_PERSIST="$PWD/../worker/$PERSIST" npx playwright test walk --workers=2 "$@"
+E2E_WALK_OUT="$PWD/e2e-walk-results/$RUN" E2E_BASE_URL="$BASE" E2E_WALK_PERSIST="$PWD/../worker/$PERSIST" npx playwright test walk --workers=2 "$@"

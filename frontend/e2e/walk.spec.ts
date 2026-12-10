@@ -32,7 +32,7 @@ interface Seed { linkId: string; fileId: string; pageId: string; projectId: stri
 let seed: Seed;
 
 async function seedAll(browser: Browser): Promise<Seed> {
-  // A failed test restarts the worker and reruns beforeAll: reuse this run's seed (e2e-walk.sh clears OUT).
+  // A failed test restarts the worker and reruns beforeAll: reuse this run's seed (e2e-walk.sh gives every run its own OUT).
   const saved = path.join(OUT, 'seed.json');
   if (existsSync(saved)) return JSON.parse(readFileSync(saved, 'utf8')) as Seed;
   const ctx = await browser.newContext({ baseURL: BASE });
