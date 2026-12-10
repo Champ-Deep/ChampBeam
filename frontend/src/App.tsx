@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from './lib/authClient';
 import { ForgotPasswordPage, ResetPasswordPage, SignInPage, SignUpPage } from './pages/AuthPages';
@@ -7,22 +8,23 @@ import { Sidebar } from './components/layout/Sidebar';
 import { AssistantLauncher } from './components/AssistantDrawer';
 
 import { HomePage } from './pages/HomePage';
-import { AnalyticsPage } from './pages/AnalyticsPage';
-import { LinksPage } from './pages/LinksPage';
-import { ProjectDetailPage } from './pages/ProjectDetailPage';
-import { LinkAnalyticsPage } from './pages/LinkAnalyticsPage';
-import { CampaignDetailPage } from './pages/CampaignDetailPage';
-import { CampaignComparisonPage } from './pages/CampaignComparisonPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { FilesPage } from './pages/FilesPage';
-import { FileAnalyticsPage } from './pages/FileAnalyticsPage';
-import { PagesPage } from './pages/PagesPage';
-import { PageAnalyticsPage } from './pages/PageAnalyticsPage';
-import { ContentLibraryPage } from './pages/ContentLibraryPage';
-import { TeamAnalyticsPage } from './pages/TeamAnalyticsPage';
-import { VaultPage } from './pages/VaultPage';
-import { AcceptInvitationPage } from './pages/AcceptInvitationPage';
-import { AdminOrgsPage } from './pages/AdminOrgsPage';
+// Route-level split: every page but home and auth loads on first visit.
+const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })));
+const LinksPage = lazy(() => import('./pages/LinksPage').then((m) => ({ default: m.LinksPage })));
+const ProjectDetailPage = lazy(() => import('./pages/ProjectDetailPage').then((m) => ({ default: m.ProjectDetailPage })));
+const LinkAnalyticsPage = lazy(() => import('./pages/LinkAnalyticsPage').then((m) => ({ default: m.LinkAnalyticsPage })));
+const CampaignDetailPage = lazy(() => import('./pages/CampaignDetailPage').then((m) => ({ default: m.CampaignDetailPage })));
+const CampaignComparisonPage = lazy(() => import('./pages/CampaignComparisonPage').then((m) => ({ default: m.CampaignComparisonPage })));
+const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const FilesPage = lazy(() => import('./pages/FilesPage').then((m) => ({ default: m.FilesPage })));
+const FileAnalyticsPage = lazy(() => import('./pages/FileAnalyticsPage').then((m) => ({ default: m.FileAnalyticsPage })));
+const PagesPage = lazy(() => import('./pages/PagesPage').then((m) => ({ default: m.PagesPage })));
+const PageAnalyticsPage = lazy(() => import('./pages/PageAnalyticsPage').then((m) => ({ default: m.PageAnalyticsPage })));
+const ContentLibraryPage = lazy(() => import('./pages/ContentLibraryPage').then((m) => ({ default: m.ContentLibraryPage })));
+const TeamAnalyticsPage = lazy(() => import('./pages/TeamAnalyticsPage').then((m) => ({ default: m.TeamAnalyticsPage })));
+const VaultPage = lazy(() => import('./pages/VaultPage').then((m) => ({ default: m.VaultPage })));
+const AcceptInvitationPage = lazy(() => import('./pages/AcceptInvitationPage').then((m) => ({ default: m.AcceptInvitationPage })));
+const AdminOrgsPage = lazy(() => import('./pages/AdminOrgsPage').then((m) => ({ default: m.AdminOrgsPage })));
 import { useOrgContext } from './hooks/useOrgContext';
 
 
@@ -78,6 +80,7 @@ export default function App() {
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="*" element={
           <Chrome>
+            <Suspense fallback={<p role="status">Loading…</p>}>
             <Routes>
                 <Route path="/" element={<HomePage />} />
                 {/* /welcome retired: the home page now serves both the marketing
@@ -106,6 +109,7 @@ export default function App() {
                 <Route path="/admin/orgs" element={<ProtectedRoute><AdminOrgsPage /></ProtectedRoute>} />
                 <Route path="/accept-invitation/:id" element={<AcceptInvitationPage />} />
             </Routes>
+            </Suspense>
           </Chrome>
         } />
       </Routes>
