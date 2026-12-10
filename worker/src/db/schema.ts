@@ -1,7 +1,7 @@
 /**
  * Drizzle schema for D1. Mirrors migrations/0001_init.sql exactly (the SQL file
  * is the source of truth for DDL; this file gives typed queries). Ported from
- * backend/app/models/*.py — column names are identical so data migrates 1:1.
+ * backend/app/models/*.py, column names are identical so data migrates 1:1.
  *
  * Conventions: ids are TEXT UUIDs (crypto.randomUUID), timestamps are ISO-8601
  * UTC TEXT ("...Z", see lib/time.ts), booleans are 0/1, JSON is TEXT.

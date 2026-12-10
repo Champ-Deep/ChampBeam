@@ -1,5 +1,5 @@
 /**
- * Port of backend/app/api/v1/utm.py — mounted at /api/v1/utm.
+ * Port of backend/app/api/v1/utm.py, mounted at /api/v1/utm.
  *
  * Preset CRUD, link generation, bulk CSV processing, link access controls,
  * tags; the /analytics/* endpoints live in ./_utmAnalytics.ts and are

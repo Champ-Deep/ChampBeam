@@ -1,6 +1,6 @@
 /**
  * Redirect endpoint for tracked short links. Port of backend/app/api/redirect.py
- * — mounted at / (/r/{short_code}).
+ *, mounted at / (/r/{short_code}).
  *
  * Exports `redirectLink(c, shortCode)` so /s/{short_code} (shortLinks.ts) is a
  * full alias of /r.
@@ -138,7 +138,7 @@ export async function redirectLink(c: Ctx, shortCode: string): Promise<Response>
   if (link.blockVpn && (await isVpnIp({ settings, db }, ip, { cf: cfGeo(c) }))) {
     return blockedPage("vpn", { brand });
   }
-  // 3. Self-destruct checks on the already-loaded row — enforced even if the
+  // 3. Self-destruct checks on the already-loaded row, enforced even if the
   //    counter write below fails (the redirect must survive tracking outages,
   //    but revoked/expired links must still be blocked).
   if (link.revokedAt != null) return blockedPage("revoked", { brand });

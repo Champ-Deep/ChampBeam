@@ -1,5 +1,5 @@
 /**
- * Port of backend/app/api/v1/org.py — mounted at /api/v1/org.
+ * Port of backend/app/api/v1/org.py, mounted at /api/v1/org.
  *
  * Organization endpoints: context, member roster, and consolidated analytics.
  *
@@ -59,7 +59,7 @@ const AssignmentCreate = z.object({
  * UNION ALL of (cid, member, ip, eid, at) engagement rows, bound to ?1 = org id.
  *
  * Combines link clicks and file views attributed through `content_shares` so a
- * single subquery can be grouped by content, by member, or by both — and
+ * single subquery can be grouped by content, by member, or by both, and
  * distinct-IP counts stay correct across a content's link and file shares.
  */
 const ENGAGEMENT = `(

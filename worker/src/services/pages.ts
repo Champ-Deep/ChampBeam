@@ -54,7 +54,7 @@ export type FileVersion = typeof fileVersions.$inferSelect;
 // Slugs
 // ---------------------------------------------------------------------------
 
-/** 3–60 chars, lowercase alphanumerics and hyphens, no leading/trailing hyphen. */
+/** 3 to 60 chars, lowercase alphanumerics and hyphens, no leading/trailing hyphen. */
 export const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,58}[a-z0-9])$/;
 
 /**
@@ -79,7 +79,7 @@ export function validateSlug(raw: string | null | undefined): string {
   if (!SLUG_RE.test(slug)) {
     httpError(
       400,
-      "Slug must be 3–60 characters of lowercase letters, numbers and hyphens, and cannot start or end with a hyphen.",
+      "Slug must be 3 to 60 characters of lowercase letters, numbers and hyphens, and cannot start or end with a hyphen.",
     );
   }
   if (RESERVED_SLUGS.has(slug)) httpError(400, `'${slug}' is reserved.`);

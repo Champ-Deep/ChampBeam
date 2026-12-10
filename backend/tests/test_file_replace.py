@@ -45,7 +45,7 @@ async def test_replace_content_keeps_link(app_client, tmp_path, monkeypatch):
     assert "v1" in served.text
     assert "content-security-policy" in {k.lower() for k in served.headers.keys()}
 
-    # Replace in place — same short_code must now serve v2.
+    # Replace in place, same short_code must now serve v2.
     v2 = "<html><body>v2 updated weekly</body></html>"
     rep = await app_client.put(
         f"/api/v1/files/{file_id}/content",

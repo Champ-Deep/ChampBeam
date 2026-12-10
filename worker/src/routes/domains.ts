@@ -1,5 +1,5 @@
 /**
- * Port of backend/app/api/v1/domains.py — mounted at /api/v1/domains.
+ * Port of backend/app/api/v1/domains.py, mounted at /api/v1/domains.
  *
  * Domain management endpoints: Bring-Your-Own-Domain for short links, plus
  * one-click procurement through Cloudflare Registrar.
@@ -345,7 +345,7 @@ router.get("/health", async (c) => {
 });
 
 // ============================================================================
-// Domain procurement (Cloudflare Registrar) — search, check, one-click buy
+// Domain procurement (Cloudflare Registrar), search, check, one-click buy
 // ============================================================================
 
 function normalizeSearchItem(item: Record<string, any>) {
@@ -399,7 +399,7 @@ router.post("/check", async (c) => {
   return c.json(items.map(normalizeSearchItem));
 });
 
-/** Register a domain and wire it up to serve links — the one-click path.
+/** Register a domain and wire it up to serve links, the one-click path.
  *
  * Registers via Cloudflare Registrar, then best-effort provisions the link
  * hostname: a Custom Hostname (cert) when Cloudflare-for-SaaS is configured,
@@ -428,7 +428,7 @@ router.post("/purchase", async (c) => {
   await enforceLimit(c.env.DB, `domain_purchase:${user.orgId}`, DOMAIN_PURCHASES_PER_DAY, 86_400,
     `Domain purchase limit reached (${DOMAIN_PURCHASES_PER_DAY} per day for this organization)`);
 
-  // 1) Register the domain (real money — only fires when configured).
+  // 1) Register the domain (real money, only fires when configured).
   const contacts = settings.cloudflareRegistrantEmail
     ? { registrant: { email: settings.cloudflareRegistrantEmail } }
     : null;

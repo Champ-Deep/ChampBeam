@@ -1,6 +1,6 @@
 /**
  * Public serve endpoint for hosted file assets. Port of backend/app/api/files.py
- * — mounted at / (/f/..., /p/...).
+ *, mounted at / (/f/..., /p/...).
  *
  * Routes `GET /f/{code}` and `GET /f/{code}/{slug}` (the slug is purely
  * cosmetic, the short_code is what we look up) plus Beam Pages' `/p/{slug}`.
@@ -422,7 +422,7 @@ const PageEventsRequest = z.object({
 
 /**
  * Public: the instrumented viewer reports per-page dwell time for a document.
- * No auth — viewers aren't signed in; the file is identified by its short code
+ * No auth, viewers aren't signed in; the file is identified by its short code
  * (+ host namespace), same as the serve path.
  */
 router.post("/f/:short_code/page-events", async (c) => {
