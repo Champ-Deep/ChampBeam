@@ -36,6 +36,8 @@ export function VaultPage() {
   const { data: assets = [], isLoading, isError, error } = useQuery<VaultAsset[]>({
     queryKey: ['vault-assets', submitted],
     queryFn: () => champvaultApi.listAssets({ q: submitted || undefined }),
+    // 503 means ChampVault is not configured: show that now instead of retrying behind a skeleton.
+    retry: (n, err) => (err as { response?: { status?: number } })?.response?.status !== 503 && n < 3,
   });
 
   // The My Favorites shelf resolves independently of the search, so a favorite
