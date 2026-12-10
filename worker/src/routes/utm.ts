@@ -6,7 +6,7 @@
  * registered on this same router.
  */
 import { Hono } from "hono";
-import { and, asc, desc, eq, inArray, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import { z } from "zod";
 import type { AppEnv, Ctx } from "../env";
 import { getCurrentUser, requireAuth, type TokenData } from "../auth/security";
@@ -24,6 +24,8 @@ import {
   utmPresets,
 } from "../db/schema";
 import { httpError, HTTPError } from "../lib/errors";
+import { isUniqueViolation } from "../db/client";
+import { RESERVED_SLUGS, SLUG_RE } from "../services/pages";
 import { requestOrigin } from "../lib/request";
 import { isoUtc, nowIso, parseIso } from "../lib/time";
 import { parseJson, parseQuery, qStr } from "../lib/validate";
@@ -91,9 +93,12 @@ const GenerateLinkRequest = z.object({
   domain_id: optStr,
   // Binds the link to one external contact; opens are then reported by webhook.
   contact_ref: z.string().trim().min(1).max(128).nullable().optional(),
+  // Readable name for the short link (/s/{alias}); slug rules, unique per domain.
+  alias: z.string().max(80).nullable().optional(),
 });
 
-const UpdateLinkRequest = z.object({ project_id: optStr });
+// alias: "" clears the name; undefined leaves it alone.
+const UpdateLinkRequest = z.object({ project_id: optStr, alias: z.string().max(80).nullable().optional() });
 
 const optInt = z.number().int().nullable().optional();
 const optBool = z.boolean().nullable().optional();
@@ -186,6 +191,38 @@ function linkIdOr400(c: Ctx, detail: string): string {
   return id!;
 }
 
+/**
+ * Name (or, with "", unname) a link: /s/{alias} and /r/{alias}. Slug rules from Pages, one name
+ * per domain namespace, and never a name that is already another link's short code there, so a
+ * name can never shadow or steal an existing link. 409 when taken.
+ */
+async function setLinkAlias(c: Ctx, linkId: string, domainId: string | null, raw: string): Promise<string | null> {
+  const db = c.var.db;
+  const wanted = raw.trim().toLowerCase();
+  if (!wanted) {
+    await db.update(linkClicks).set({ alias: null }).where(eq(linkClicks.id, linkId)).run();
+    return null;
+  }
+  if (!SLUG_RE.test(wanted)) {
+    httpError(400, "Link names use 3 to 60 lowercase letters, numbers and hyphens, and cannot start or end with a hyphen.");
+  }
+  if (RESERVED_SLUGS.has(wanted)) httpError(400, `'${wanted}' is reserved.`);
+  const ns = domainId === null ? isNull(linkClicks.domainId) : eq(linkClicks.domainId, domainId);
+  const clash = await db
+    .select({ id: linkClicks.id })
+    .from(linkClicks)
+    .where(and(ns, ne(linkClicks.id, linkId), or(eq(linkClicks.alias, wanted), eq(linkClicks.shortCode, wanted))))
+    .get();
+  if (clash) httpError(409, `The name '${wanted}' is already used on this domain.`);
+  try {
+    await db.update(linkClicks).set({ alias: wanted }).where(eq(linkClicks.id, linkId)).run();
+  } catch (e) {
+    if (isUniqueViolation(e)) httpError(409, `The name '${wanted}' is already used on this domain.`);
+    throw e;
+  }
+  return wanted;
+}
+
 // ============================================================================
 // Link generation (public endpoint, auth optional)
 // ============================================================================
@@ -214,6 +251,7 @@ router.post("/generate", async (c) => {
   let shortCode: string | null = null;
   let redirectUrl: string | null = null;
   let shortUrl: string | null = null;
+  let alias: string | null = null;
   if (user) {
     const projectId = await ownProjectId(c, user.userId, data.project_id);
     const domain = await resolveLinkDomain(c, user, data.domain_id);
@@ -231,15 +269,17 @@ router.post("/generate", async (c) => {
     });
     linkId = link.id;
     shortCode = link.shortCode;
+    if (data.alias) alias = await setLinkAlias(c, link.id, domain?.id ?? null, data.alias);
     redirectUrl = buildRedirectUrl(c, link.shortCode, domain?.hostname);
-    if (link.shortCode) {
+    const path = alias ?? link.shortCode;
+    if (path) {
       // Short URL mirrors the redirect URL's host precedence: custom domain ->
       // configured redirect base (canonical public host, which server-to-server
       // API callers may not be hitting) -> request host.
       const override = c.var.settings.redirectBaseUrl;
-      if (domain) shortUrl = `https://${domain.hostname}/s/${link.shortCode}`;
-      else if (override) shortUrl = `${override.replace(/\/+$/, "")}/s/${link.shortCode}`;
-      else shortUrl = `${requestOrigin(c)}/s/${link.shortCode}`;
+      if (domain) shortUrl = `https://${domain.hostname}/s/${path}`;
+      else if (override) shortUrl = `${override.replace(/\/+$/, "")}/s/${path}`;
+      else shortUrl = `${requestOrigin(c)}/s/${path}`;
     }
   }
 
@@ -251,6 +291,8 @@ router.post("/generate", async (c) => {
     utm_params: utmParams,
     link_id: linkId,
     short_url: shortUrl,
+    // Only present when the caller named the link, so existing response shapes are unchanged.
+    ...(alias ? { alias } : {}),
   });
 });
 
@@ -287,11 +329,18 @@ router.patch("/links/:link_id", async (c) => {
     await db.update(linkClicks).set({ projectId }).where(where).run();
     link = await db.select().from(linkClicks).where(where).get();
   }
+  if (data.alias !== undefined) {
+    await assertDomainEditable(db, user, link!.domainId);
+    await setLinkAlias(c, link!.id, link!.domainId, data.alias ?? "");
+    link = await db.select().from(linkClicks).where(where).get();
+  }
   return c.json({
     id: link!.id,
     project_id: link!.projectId ?? null,
     original_url: link!.originalUrl,
     short_code: link!.shortCode,
+    // Added only for named links or a rename, so existing callers see the same shape.
+    ...(link!.alias || data.alias !== undefined ? { alias: link!.alias ?? null } : {}),
   });
 });
 

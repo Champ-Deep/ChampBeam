@@ -216,6 +216,8 @@ export const linkClicks = sqliteTable("link_clicks", {
     .references(() => users.id, { onDelete: "cascade" }),
   domainId: text("domain_id").references(() => domains.id, { onDelete: "set null" }),
   shortCode: text("short_code"),
+  /** User-chosen readable name, served on /s/{alias} and /r/{alias} (migration 0014). */
+  alias: text("alias"),
   projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
   projectName: text("project_name"),
   originalUrl: text("original_url").notNull(),

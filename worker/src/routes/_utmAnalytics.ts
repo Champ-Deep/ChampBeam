@@ -272,6 +272,7 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
     return c.json(
       links.map((l) => ({
         ...base(l),
+        alias: (l.alias as string | null) ?? null,
         anchor_text: l.anchor_text ?? null,
         utm_source: l.utm_source ?? null,
         utm_medium: l.utm_medium ?? null,

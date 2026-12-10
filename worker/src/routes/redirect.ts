@@ -47,7 +47,24 @@ async function findLink(db: Db, domain: Domain | null, shortCode: string): Promi
     )
     .orderBy(sql`CASE WHEN ${linkClicks.domainId} IS NULL THEN 1 ELSE 0 END`)
     .get();
-  return row ?? null;
+  if (row) return row;
+  // Named links (/s/{alias}): only lowercase names exist, and a short code always wins.
+  const name = shortCode.toLowerCase();
+  if (name !== shortCode) return null;
+  const named = await db
+    .select()
+    .from(linkClicks)
+    .where(
+      and(
+        eq(linkClicks.alias, name),
+        domain === null
+          ? isNull(linkClicks.domainId)
+          : or(eq(linkClicks.domainId, domain.id), domain.legacyPlatformBefore ? and(isNull(linkClicks.domainId), lt(linkClicks.createdAt, domain.legacyPlatformBefore)) : sql`0`),
+      ),
+    )
+    .orderBy(sql`CASE WHEN ${linkClicks.domainId} IS NULL THEN 1 ELSE 0 END`)
+    .get();
+  return named ?? null;
 }
 
 /**
