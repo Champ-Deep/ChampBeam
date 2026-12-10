@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 // sign-up endpoint, so this never runs against production by default.
 const BASE = process.env.E2E_BASE_URL;
 const WIDTHS = [390, 834, 1440];
-const SIGNED_OUT = ['/', '/?look=editorial', '/sign-in', '/sign-up'];
+const SIGNED_OUT = ['/', '/?look=live', '/?look=editorial', '/sign-in', '/sign-up'];
 const SIGNED_IN = ['/', '/links', '/analytics', '/files', '/pages', '/settings'];
 
 async function noSideScroll(page: Page, where: string) {

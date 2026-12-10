@@ -115,6 +115,20 @@ function HeroLive({ reduced }: { reduced: boolean | null }) {
   </section>;
 }
 
+/** Direction C, the default: the globe from the November landing, links travelling between cities as they are opened. */
+function HeroGlobe({ reduced }: { reduced: boolean | null }) {
+  return <section className="lp-hero lp-hero-live lp-hero-globe" aria-labelledby="lp-hero-title">
+    <div className="lp-hero-copy">
+      <p className="lp-eyebrow">Files, pages and links</p>
+      <div id="lp-hero-title"><Headline reduced={reduced} lines={['Share it.', 'See who', 'opens it.']} /></div>
+      <p className="lp-lede">Host a PDF, a video, an image or a whole web page on one clean address. Every open shows up: who, when, where and for how long.</p>
+      <Ctas />
+      <ul className="lp-proofs">{proofs.map(({ Icon, text }) => <li key={text}><Icon size={16} aria-hidden="true" />{text}</li>)}</ul>
+    </div>
+    <div className="lp-hero-globe-stage"><BeamGlobe /></div>
+  </section>;
+}
+
 /** Direction B: editorial. A full-width headline over the product itself. */
 function HeroEditorial({ reduced }: { reduced: boolean | null }) {
   return <section className="lp-hero lp-hero-editorial" aria-labelledby="lp-hero-title">
@@ -147,9 +161,9 @@ const steps = [
 export function SignedOutLanding() {
   const reduced = useReducedMotion();
   const [params] = useSearchParams();
-  const editorial = params.get('look') === 'editorial';
-  return <div className="lp" data-look={editorial ? 'editorial' : 'live'}>
-    {editorial ? <HeroEditorial reduced={reduced} /> : <HeroLive reduced={reduced} />}
+  const look = params.get('look') === 'editorial' ? 'editorial' : params.get('look') === 'live' ? 'live' : 'globe';
+  return <div className="lp" data-look={look}>
+    {look === 'editorial' ? <HeroEditorial reduced={reduced} /> : look === 'live' ? <HeroLive reduced={reduced} /> : <HeroGlobe reduced={reduced} />}
     <HostTypes />
     <ProductBand />
     <section className="lp-section lp-trust" aria-labelledby="lp-trust-heading">
@@ -159,7 +173,7 @@ export function SignedOutLanding() {
           <h2 id="lp-trust-heading">Count people, not scanners.</h2>
           <p>Counts you can take to a pipeline review without an asterisk.</p>
         </div>
-        <div className="lp-globe" aria-hidden="true"><BeamGlobe /></div>
+        {look === 'globe' ? <div className="lp-trust-card"><LiveShareCard /></div> : <div className="lp-globe" aria-hidden="true"><BeamGlobe /></div>}
       </div>
       <div className="lp-trust-grid">{trust.map(({ Icon, title, copy }, i) => <motion.article key={title} onPointerMove={spotlight} className="lp-spot" initial={false} whileInView={reduced ? undefined : { opacity: [0, 1], y: [18, 0] }} viewport={{ once: true, amount: 0.3 }} transition={{ duration: 0.5, delay: i * 0.06 }}>
         <Icon size={22} aria-hidden="true" /><h3>{title}</h3><p>{copy}</p>
