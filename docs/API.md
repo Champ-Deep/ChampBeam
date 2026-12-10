@@ -94,6 +94,7 @@ For agent clients, the [stdio MCP adapter](../mcp/README.md) exposes list, confi
 |---|---|
 | Account overview | `GET /api/v1/utm/analytics/overview?days=30` |
 | All links + performance | `GET /api/v1/utm/analytics/links` |
+| One link (same fields as a list row, any age) | `GET /api/v1/utm/analytics/links/{link_id}` |
 | One link's click stream | `GET /api/v1/utm/analytics/links/{link_id}/events` |
 | One link's geo / devices | `GET .../links/{link_id}/geo`, `.../devices` |
 | Campaign rollups | `GET /api/v1/utm/analytics/campaigns` |
@@ -101,6 +102,8 @@ For agent clients, the [stdio MCP adapter](../mcp/README.md) exposes list, confi
 | CSV export | `GET /api/v1/utm/analytics/export/events` |
 | Visitor journeys of one asset | `GET /api/v1/analytics/journeys?asset_type=link\|file&asset_id=<uuid>&days=90&limit=20` |
 | Top journeys in your scope | `GET /api/v1/analytics/journeys/top?days=30&limit=10` |
+
+Workspace scope: with a session working inside an organization, these reads leave out the caller's links, files and pages that belong to a different organization (rows with no organization stay). API keys and sessions with no active organization see every row they own, as before.
 
 ### Visitor journeys
 
