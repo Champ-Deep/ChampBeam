@@ -12,11 +12,11 @@
  */
 import { Hono } from "hono";
 import { REAL_CLICK } from "./_utmHelpers";
-import { and, desc, eq, max, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, max, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { AppEnv, Ctx } from "../env";
 import { requireAuth, type TokenData } from "../auth/security";
-import { isUniqueViolation } from "../db/client";
+import { chunk, isUniqueViolation } from "../db/client";
 import {
   FILE_KIND_HTML,
   FILE_STATUS_ACTIVE,
@@ -147,41 +147,58 @@ async function writeBlob(c: Ctx, key: string, payload: Uint8Array): Promise<void
   }
 }
 
-/** unique_visitors / revisits / total_dwell_ms for one page (all time). */
-async function engagementStats(c: Ctx, asset: FileAsset) {
+type PageStats = { unique_visitors: number; revisits: number; total_dwell_ms: number; versionNo: number; latestAt: string | null };
+
+/**
+ * unique_visitors / revisits / total_dwell_ms (all time), current version and last version time for each page,
+ * in three grouped reads instead of four reads per page. Keyed by page id.
+ */
+async function pageStats(c: Ctx, assets: FileAsset[]): Promise<Map<string, PageStats>> {
   const db = c.var.db;
-  const views = await db
-    .select({
-      uniq: sql<number>`count(distinct ${clickEvents.visitorId})`,
-      uniqIp: sql<number>`count(distinct ${clickEvents.ipAddress})`,
-      revisits: sql<number>`coalesce(sum(${clickEvents.isRevisit}), 0)`,
-    })
-    .from(clickEvents)
-    .where(and(eq(clickEvents.fileId, asset.id), sql.raw(REAL_CLICK.replaceAll("ce.", "click_events."))))
-    .get();
-  const dwell = await db
-    .select({ total: sql<number>`coalesce(sum(${pageEngagements.dwellMs}), 0)` })
-    .from(pageEngagements)
-    .where(eq(pageEngagements.fileId, asset.id))
-    .get();
-  return {
-    unique_visitors: Math.trunc(Number(views?.uniq || views?.uniqIp || 0)),
-    revisits: Math.trunc(Number(views?.revisits || 0)),
-    total_dwell_ms: Math.trunc(Number(dwell?.total || 0)),
-  };
+  const out = new Map<string, PageStats>();
+  for (const part of chunk(assets)) {
+    const ids = part.map((a) => a.id);
+    const views = await db
+      .select({
+        fileId: clickEvents.fileId,
+        uniq: sql<number>`count(distinct ${clickEvents.visitorId})`,
+        uniqIp: sql<number>`count(distinct ${clickEvents.ipAddress})`,
+        revisits: sql<number>`coalesce(sum(${clickEvents.isRevisit}), 0)`,
+      })
+      .from(clickEvents)
+      .where(and(inArray(clickEvents.fileId, ids), sql.raw(REAL_CLICK.replaceAll("ce.", "click_events."))))
+      .groupBy(clickEvents.fileId);
+    const dwell = await db
+      .select({ fileId: pageEngagements.fileId, total: sql<number>`coalesce(sum(${pageEngagements.dwellMs}), 0)` })
+      .from(pageEngagements)
+      .where(inArray(pageEngagements.fileId, ids))
+      .groupBy(pageEngagements.fileId);
+    const versions = await db
+      .select({ fileId: fileVersions.fileId, storageKey: fileVersions.storageKey, no: max(fileVersions.versionNo), at: max(fileVersions.createdAt) })
+      .from(fileVersions)
+      .where(inArray(fileVersions.fileId, ids))
+      .groupBy(fileVersions.fileId, fileVersions.storageKey);
+    for (const a of part) {
+      const v = views.find((r) => r.fileId === a.id);
+      const mine = versions.filter((r) => r.fileId === a.id);
+      out.set(a.id, {
+        unique_visitors: Math.trunc(Number(v?.uniq || v?.uniqIp || 0)),
+        revisits: Math.trunc(Number(v?.revisits || 0)),
+        total_dwell_ms: Math.trunc(Number(dwell.find((r) => r.fileId === a.id)?.total || 0)),
+        // Same rule as pagesService.currentVersionNo: the highest version whose object is the one being served.
+        versionNo: Number(mine.find((r) => r.storageKey === a.storageKey)?.no ?? 0),
+        latestAt: mine.reduce<string | null>((m, r) => (r.at && (!m || r.at > m) ? r.at : m), null),
+      });
+    }
+  }
+  return out;
 }
 
-export async function pageResponse(c: Ctx, asset: FileAsset) {
+export async function pageResponse(c: Ctx, asset: FileAsset, pre?: PageStats) {
   const db = c.var.db;
   const target = await serveTarget(db, c.var.settings, asset.userId, asset.domainId);
   const host = target.host;
-  const stats = await engagementStats(c, asset);
-  const versionNo = await pagesService.currentVersionNo(db, asset);
-  const latest = await db
-    .select({ at: max(fileVersions.createdAt) })
-    .from(fileVersions)
-    .where(eq(fileVersions.fileId, asset.id))
-    .get();
+  const stats = pre ?? (await pageStats(c, [asset])).get(asset.id)!;
   const slug = asset.slug ?? null;
   const legacy = `https://${host}/f/${asset.shortCode}`;
   return {
@@ -203,8 +220,8 @@ export async function pageResponse(c: Ctx, asset: FileAsset) {
     html_sandbox: asset.htmlSandbox != null,
     domain_id: asset.domainId ?? null,
     created_at: isoUtc(asset.createdAt) ?? "",
-    updated_at: isoUtc(latest?.at || asset.createdAt) ?? "",
-    current_version: versionNo,
+    updated_at: isoUtc(stats.latestAt || asset.createdAt) ?? "",
+    current_version: stats.versionNo,
   };
 }
 
@@ -388,8 +405,9 @@ router.get("/", async (c) => {
     .orderBy(desc(fileAssets.createdAt));
   // Pre-Beam-Pages uploads get a slug on first sight (persisted by ensureSlug).
   for (const a of rows) await pagesService.ensureSlug(db, a, titleFromFilename(a.filename));
-  // Per-row reads run concurrently: sequentially, 65 pages took 15.8 s on production D1.
-  return c.json(await Promise.all(rows.map((a) => pageResponse(c, a))));
+  const stats = await pageStats(c, rows);
+  // Per-row host reads run concurrently: sequentially, 65 pages took 15.8 s on production D1.
+  return c.json(await Promise.all(rows.map((a) => pageResponse(c, a, stats.get(a.id)))));
 });
 
 /** Owner-only, non-tracking preview. No scripts, external requests or same-origin privileges. */
