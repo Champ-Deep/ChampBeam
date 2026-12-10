@@ -39,7 +39,13 @@ async function hostWithComposer(page: Page, f: (typeof FILES)[number]) {
 }
 
 async function openAsRecipient(browser: Browser, width: number, key: string, url: string) {
-  const ctx = await browser.newContext({ viewport: { width, height: 900 } });
+  // Headless Chromium says "HeadlessChrome", which ChampBeam rightly treats as a bot and does not
+  // count. The recipient here stands in for a person, so it uses an ordinary Chrome user agent.
+  const ctx = await browser.newContext({
+    viewport: { width, height: 900 },
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+    extraHTTPHeaders: { 'Accept-Language': 'en-US,en;q=0.9' },
+  });
   const page = await ctx.newPage();
   try {
     const res = await ctx.request.get(url);
