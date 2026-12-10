@@ -1,11 +1,15 @@
 import { createAuthClient } from 'better-auth/react';
 import { organizationClient } from 'better-auth/client/plugins';
 
+// Only the read-only session calls are retried: a throttled sign-in or sign-up must show its error at once, not resend the password.
+const RETRYABLE = /\/api\/auth\/(get-session|organization\/list|organization\/get-active-member-role)$/;
+export const shouldRetryAuth = (r: Response | null) => r?.status === 429 && RETRYABLE.test(new URL(r.url, location.origin).pathname);
+
 // Same origin: the Worker serves /api/auth next to the SPA, and the session rides in an HttpOnly cookie.
 export const authClient = createAuthClient({
   plugins: [organizationClient()],
   // A 429 from the auth rate limit (many tabs, or an office behind one IP) must not read as signed out and bounce to /sign-in.
-  fetchOptions: { timeout: 15_000, retry: { type: 'exponential', attempts: 3, baseDelay: 1_000, maxDelay: 4_000, shouldRetry: (r) => r?.status === 429 } },
+  fetchOptions: { timeout: 15_000, retry: { type: 'exponential', attempts: 3, baseDelay: 1_000, maxDelay: 4_000, shouldRetry: shouldRetryAuth } },
 });
 
 // Google shows only when the build carries the public client id the Worker is configured with.

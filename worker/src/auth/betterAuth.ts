@@ -150,9 +150,9 @@ export function createAuth(env: Env, db: Db, waitUntil?: (p: Promise<unknown>) =
       // page loads in a row from one IP (one busy user, or an office behind NAT) got 429 and the SPA read that as signed out.
       customRules: {
         "/sign-in/*": { window: 60, max: 5 },
-        "/get-session": { window: 10, max: 1000 },
-        "/organization/list": { window: 10, max: 1000 },
-        "/organization/get-active-member-role": { window: 10, max: 1000 },
+        "/get-session": { window: 10, max: 300 },
+        "/organization/list": { window: 10, max: 300 },
+        "/organization/get-active-member-role": { window: 10, max: 300 },
       },
     },
     advanced: {
