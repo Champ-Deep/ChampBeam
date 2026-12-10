@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '../../components/ui';
-import { formatRelative } from '../../lib/format';
+import { formatRelative, plural } from '../../lib/format';
 import { intranetApi, type Transfer } from '../api';
 import { PageHeader, QueryState } from '../components';
 import { ACCESS_CODE_PATTERN, TRANSFER_KEYS, errorText, fileLine, generateAccessCode, personName, scanLabel, useMe } from '../shared';
@@ -102,7 +102,7 @@ function ReviewItem({ t, isOwn, defaultDays, agentOn, onDone }: { t: Transfer; i
         <div><dt className="cb-help">To</dt><dd>{personName(t.recipient)}</dd></div>
         <div><dt className="cb-help">Waiting</dt><dd>{formatAge(t.age_seconds)}{t.state === 'in_review' ? ' · opened by a Reviewer' : ''}</dd></div>
         <div><dt className="cb-help">Auto-expires if undecided</dt><dd>{formatRelative(t.hard_expires_at, 'not set')}</dd></div>
-        <div><dt className="cb-help">Requested limits</dt><dd>{allowedDays} days{t.requested_one_time ? ' · one-time' : ''}</dd></div>
+        <div><dt className="cb-help">Requested limits</dt><dd>{plural(allowedDays, 'day')}{t.requested_one_time ? ' · one-time' : ''}</dd></div>
         <div><dt className="cb-help">Malware scan</dt><dd>{scanLabel(t)}</dd></div>
         <div className="sm:col-span-2"><dt className="cb-help">SHA-256</dt><dd style={{ overflowWrap: 'anywhere' }}>{t.sha256 ?? 'computing…'}</dd></div>
         {windowLine && <div><dt className="cb-help">Review agent</dt><dd>{windowLine}</dd></div>}

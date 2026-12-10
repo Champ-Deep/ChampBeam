@@ -2,5 +2,6 @@
 # Test output
 test-results/
 playwright-report/
+e2e-walk-results/
 auth.json
 e2e-shots/

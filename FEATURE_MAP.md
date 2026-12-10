@@ -65,4 +65,5 @@ Tests: `cd worker && npm test && npm run typecheck`; `cd frontend && npm test &&
 - For tracking changes: the short link or file link used, the open done in a private window, and the count on the link or file page before and after, matched to `GET /api/v1/utm/analytics/export/events` rows.
 - `npm test` and `npm run typecheck` output in `worker/`, plus `npm test`, `npm run lint` and `npm run build` in `frontend/`; `bash scripts/e2e-local.sh` output for API or routing changes.
 - For anything that deletes, publishes, buys a domain or fires a webhook: the confirm dialog screenshot or the API refusal, run against local D1 and R2 with registrar and hostname settings unset, and a local webhook catcher log.
+- For UI changes: `cd worker && bash scripts/e2e-walk.sh` (signed-in walk of every route at 390/768/1440, pointer fine and coarse, keyboard focus and axe contrast; screenshots land in `frontend/e2e-walk-results/`).
 - For migrations: `npm run db:migrate:local` output on a fresh local database and a note that no `--remote` migration was run.

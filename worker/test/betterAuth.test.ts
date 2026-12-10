@@ -92,6 +92,15 @@ describe("email and password", () => {
     expect(statuses[5]).toBe(429);
   });
 
+  it("the per-page session reads are not throttled at the default 100 per window: steady browsing from one IP stays signed in", async () => {
+    const fixed = { "cf-connecting-ip": "203.0.113.78" };
+    for (const path of ["/api/auth/get-session", "/api/auth/organization/list"]) {
+      const statuses = new Set<number>();
+      for (let i = 0; i < 120; i++) statuses.add((await api(path, { headers: { ...ORIGIN, ...fixed } })).status);
+      expect([...statuses], path).not.toContain(429);
+    }
+  }, 30_000);
+
   it("a password sign-up joins no org, even on an allowlisted domain: its email is unverified", async () => {
     const orgId = await defaultOrg();
     const email = `join-${crypto.randomUUID().slice(0, 8)}@example.com`;

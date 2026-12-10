@@ -146,7 +146,14 @@ export function createAuth(env: Env, db: Db, waitUntil?: (p: Promise<unknown>) =
     rateLimit: {
       enabled: true,
       storage: "database",
-      customRules: { "/sign-in/*": { window: 60, max: 5 } },
+      // The three reads the SPA makes on every page: Better Auth's database limiter only resets after a quiet window, so 100
+      // page loads in a row from one IP (one busy user, or an office behind NAT) got 429 and the SPA read that as signed out.
+      customRules: {
+        "/sign-in/*": { window: 60, max: 5 },
+        "/get-session": { window: 10, max: 1000 },
+        "/organization/list": { window: 10, max: 1000 },
+        "/organization/get-active-member-role": { window: 10, max: 1000 },
+      },
     },
     advanced: {
       cookiePrefix: "champbeam",

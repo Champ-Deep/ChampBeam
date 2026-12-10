@@ -1,21 +1,20 @@
 import { defineConfig, devices } from '@playwright/test';
+import { existsSync } from 'node:fs';
 
 // E2E targets a DEPLOYED instance (Railway backend + Vercel frontend) or a local
-// preview, never a mock. Point it with env vars:
+// preview: never a mock. Point it with env vars:
 //   E2E_BASE_URL   frontend origin, e.g. https://app.champbeam.com
 //   E2E_API_URL    backend API base, e.g. https://<railway-app>/api/v1
 //   E2E_STORAGE_STATE  (optional) path to a Playwright storageState JSON that
 //                      carries a signed-in session cookie, to run authed specs.
 // Tests self-skip when the var they need is unset, so a bare `playwright test`
-// never fails for missing config, it reports what it could and couldn't run.
+// never fails for missing config: it reports what it could and couldn't run.
 const baseURL = process.env.E2E_BASE_URL || undefined;
 
 // Use the environment's pre-installed Chromium (no download). The symlink
 // resolves to the chrome binary; override with PLAYWRIGHT_CHROMIUM if needed.
-// PLAYWRIGHT_BUNDLED=1 (CI) uses the Chromium that `npx playwright install` downloads.
-const executablePath = process.env.PLAYWRIGHT_BUNDLED
-  ? undefined
-  : process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
+// Falls back to Playwright's own download where that path does not exist (macOS, CI).
+const executablePath = process.env.PLAYWRIGHT_CHROMIUM || (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
 
 export default defineConfig({
   testDir: './e2e',

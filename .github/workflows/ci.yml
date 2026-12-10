@@ -83,6 +83,30 @@ jobs:
       - name: scripts tests (python stdlib only)
         run: for t in scripts/test_*.py; do python3 "$t" || exit 1; done
 
+  walk:
+    name: browser walk (wrangler dev, local D1, no secrets)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: frontend
+      - run: npm ci
+        working-directory: worker
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+      - run: bash scripts/e2e-walk.sh --reporter=line
+        working-directory: worker
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: walk-results
+          path: frontend/e2e-walk-results/
+
   image:
     name: backend image builds
     runs-on: ubuntu-latest

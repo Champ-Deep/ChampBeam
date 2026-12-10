@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { authClient } from '../lib/authClient';
+import { plural } from '../lib/format';
 import { useAppConfig } from '../hooks/useAppConfig';
 import { ORG_ROLES, ROLE_LABEL, selfServeApi, type AdminOrg, type OrgRole } from '../api/selfServe';
 import { apiErrorDetail, apiErrorStatus } from '../api/_shared';
@@ -35,7 +36,7 @@ export function AdminOrgsPage() {
   if (!allowed) return <div className="cb-workspace"><h1>Organizations</h1><p role="alert" className="cb-refusal">This page is for platform admins.</p></div>;
 
   return <div className="cb-workspace">
-    <div className="cb-section-head"><div><p className="cb-eyebrow">Platform admin</p><h1>Organizations</h1><p className="cb-hint">{orgs.data ? `${orgs.data.length} organizations on ${config?.platform_host}.` : '\u00a0'}</p></div>
+    <div className="cb-section-head"><div><p className="cb-eyebrow">Platform admin</p><h1>Organizations</h1><p className="cb-hint">{orgs.data ? `${plural(orgs.data.length, 'organization')} on ${config?.platform_host}.` : '\u00a0'}</p></div>
       <Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setCreating(true)}>Create organization</Button></div>
     {created && <p role="status" className="cb-ok">Organization created. Its first admin can sign in again to see it.</p>}
     {openError && <p role="alert" className="cb-refusal">{openError}</p>}

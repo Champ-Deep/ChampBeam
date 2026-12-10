@@ -4,7 +4,7 @@
  *
  *   MIME_KIND, KIND_CAP_BYTES, GUEST_KIND_CAP_BYTES, KIND_SERVE_MODE, classify()
  *   ensureStorage()                      (_ensure_storage)
- *   canonicalUuid(v)                     (Python UUID(v), lenient, null if invalid)
+ *   canonicalUuid(v)                     (Python UUID(v): lenient, null if invalid)
  *   storageKey(userId, fileId, filename) (_storage_key)
  *   serveHost(db, settings, userId, domainId)   (_serve_host)
  *   buildServeUrl(host, shortCode, filename)    (_build_serve_url)
@@ -61,7 +61,7 @@ export const MIME_KIND: Record<string, string> = {
   "image/webp": FILE_KIND_IMAGE,
 };
 
-// Per-kind upload caps (authed users). Single source of truth, the Files and
+// Per-kind upload caps (authed users). Single source of truth: the Files and
 // Generator upload UIs render their size hints from these same numbers. HTML
 // is roomier than PDF/image because one-pagers inline their assets.
 export const KIND_CAP_BYTES: Record<string, number> = {
@@ -135,6 +135,24 @@ export interface ServeTarget {
   rootSlug: boolean;
 }
 
+// The db handle is per request (app.ts), so this memo lives exactly one request: list routes stop asking once per row.
+const primaryHosts = new WeakMap<Db, Map<string, Promise<string | null>>>();
+function primaryHost(db: Db, userId: string): Promise<string | null> {
+  let byUser = primaryHosts.get(db);
+  if (!byUser) primaryHosts.set(db, (byUser = new Map()));
+  let hit = byUser.get(userId);
+  if (!hit) {
+    hit = db
+      .select({ hostname: domains.hostname })
+      .from(domains)
+      .where(and(eq(domains.userId, userId), eq(domains.isPrimary, true), eq(domains.status, DOMAIN_STATUS_ACTIVE), isNull(domains.organizationId)))
+      .get()
+      .then((r) => r?.hostname ?? null);
+    byUser.set(userId, hit);
+  }
+  return hit;
+}
+
 /**
  * Hostname for a file's serve URL: explicit domain_id -> user's primary active
  * domain -> a live share origin -> platform default. Anonymous assets always
@@ -157,12 +175,8 @@ export async function serveTarget(
         .get();
       if (d) return { host: d.hostname, rootSlug: d.organizationId != null };
     }
-    const primary = await db
-      .select({ hostname: domains.hostname })
-      .from(domains)
-      .where(and(eq(domains.userId, userId), eq(domains.isPrimary, true), eq(domains.status, DOMAIN_STATUS_ACTIVE), isNull(domains.organizationId)))
-      .get();
-    if (primary) return { host: primary.hostname, rootSlug: false };
+    const primary = await primaryHost(db, userId);
+    if (primary) return { host: primary, rootSlug: false };
   }
   const share = await reachableShareHost(settings);
   if (share) return { host: share, rootSlug: true };
@@ -357,7 +371,7 @@ export function dateRange(days: number, startDate?: string | null, endDate?: str
 
 /**
  * Parse a JSON body (FastAPI 422 shapes via parseJson) and also return which
- * keys were actually sent, Pydantic's `model_fields_set`. With `optional`,
+ * keys were actually sent: Pydantic's `model_fields_set`. With `optional`,
  * an empty body yields null (`body: Optional[Model] = None`).
  */
 export async function parseBodyWithFields<S extends z.ZodType>(
