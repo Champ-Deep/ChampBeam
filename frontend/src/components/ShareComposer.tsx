@@ -12,7 +12,7 @@ import { PAGE_CAP_MB, UPLOAD_CAPS_MB, UPLOAD_HINT } from '../config/uploadLimits
 import { formatBytes } from '../lib/format';
 
 import { ComposerInput, IntentControl } from './ComposerControls';
-const KINDS: Record<string, keyof typeof UPLOAD_CAPS_MB> = { 'text/html': 'html', 'application/pdf': 'pdf', 'image/jpeg': 'image', 'image/png': 'image', 'image/webp': 'image', 'video/mp4': 'video', 'video/webm': 'video' };
+const KINDS: Record<string, keyof typeof UPLOAD_CAPS_MB> = { 'text/html': 'html', 'application/pdf': 'pdf', 'image/jpeg': 'image', 'image/png': 'image', 'image/webp': 'image', 'image/gif': 'image', 'image/avif': 'image', 'image/svg+xml': 'image', 'video/mp4': 'video', 'video/webm': 'video', 'video/quicktime': 'video' };
 
 /** Preview the address the API will hand out, with the slug the user is editing. */
 function previewAddress(publicUrl: string | null | undefined, slug: string): string {

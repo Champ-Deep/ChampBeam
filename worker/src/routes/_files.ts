@@ -59,6 +59,11 @@ export const MIME_KIND: Record<string, string> = {
   "image/png": FILE_KIND_IMAGE,
   "image/jpeg": FILE_KIND_IMAGE,
   "image/webp": FILE_KIND_IMAGE,
+  "image/gif": FILE_KIND_IMAGE,
+  "image/avif": FILE_KIND_IMAGE,
+  // SVG can carry script; filesServe gives it a no-script sandbox policy, so it can show inline.
+  "image/svg+xml": FILE_KIND_IMAGE,
+  "video/quicktime": FILE_KIND_VIDEO,
 };
 
 // Per-kind upload caps (authed users). Single source of truth: the Files and
