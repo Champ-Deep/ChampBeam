@@ -11,7 +11,7 @@ import path from 'node:path';
 // It fails when a route lands somewhere else (lost session), when two routes
 // render byte-identical screenshots, on console or page errors, page overflow,
 // targets under 44px with a coarse pointer, keyboard focus problems, and
-// serious or critical axe color-contrast findings.
+// serious or critical axe color-contrast findings in all five themes, signed in and signed out.
 const BASE = process.env.E2E_BASE_URL;
 const PERSIST = process.env.E2E_WALK_PERSIST;
 const OUT = process.env.E2E_WALK_OUT || path.resolve('e2e-walk-results');
@@ -226,28 +226,65 @@ test('keyboard: visible focus on every tab stop, no trap, popups return focus', 
   expect([...new Set(problems)], [...new Set(problems)].join('\n')).toEqual([]);
 });
 
-test('axe color-contrast on every page (light themes)', async ({ browser }) => {
-  test.setTimeout(240_000);
+const THEMES = ['paper', 'graphite', 'lagoon', 'merlot', 'slate'];
+const SIGNED_OUT = ['/', '/sign-in', '/sign-up'];
+
+async function contrast(page: Page, axePath: string) {
+  await page.addScriptTag({ path: axePath });
+  return page.evaluate(async () => {
+    // @ts-expect-error axe is injected above
+    const res = await window.axe.run(document, { runOnly: ['color-contrast'] });
+    return res.violations.flatMap((x: { impact: string; nodes: { target: string[]; any: { message: string }[] }[] }) =>
+      ['serious', 'critical'].includes(x.impact) ? x.nodes.map((n) => `${n.target.join(' ')} ${n.any[0]?.message ?? ''}`) : []);
+  });
+}
+
+test('axe color-contrast on every page (all five light themes)', async ({ browser }) => {
+  test.setTimeout(600_000);
   const axePath = createRequire(import.meta.url).resolve('axe-core/axe.min.js');
   const problems: string[] = [];
-  // No dark theme ships; paper is the default and graphite the darkest primary theme.
-  for (const theme of ['paper', 'graphite']) {
+  // No dark theme ships; all five themes are light.
+  for (const theme of THEMES) {
     const ctx = await browser.newContext({ storageState: seed.storage, viewport: { width: 1440, height: 900 }, baseURL: BASE });
     await ctx.addInitScript((t) => localStorage.setItem('champbeam_theme', t), theme);
     const page = await ctx.newPage();
     for (const route of routes(seed)) {
       await page.goto(route, { waitUntil: 'networkidle' });
-      await page.addScriptTag({ path: axePath });
-      const v = await page.evaluate(async () => {
-        // @ts-expect-error axe is injected above
-        const res = await window.axe.run(document, { runOnly: ['color-contrast'] });
-        return res.violations.flatMap((x: { impact: string; nodes: { target: string[]; any: { message: string }[] }[] }) =>
-          ['serious', 'critical'].includes(x.impact) ? x.nodes.map((n) => `${n.target.join(' ')} ${n.any[0]?.message ?? ''}`) : []);
-      });
+      const v = await contrast(page, axePath);
       for (const s of v) problems.push(`${theme} ${route}: ${s.slice(0, 220)}`);
       summary.push({ theme, route, contrast: v.length });
     }
     await ctx.close();
   }
   expect(problems, problems.join('\n')).toEqual([]);
+});
+
+test('signed out: /, /sign-in, /sign-up at 390/768/1440 in every theme: no overflow, console errors or contrast findings', async ({ browser }) => {
+  test.setTimeout(600_000);
+  const axePath = createRequire(import.meta.url).resolve('axe-core/axe.min.js');
+  const problems: string[] = [];
+  for (const theme of THEMES) {
+    for (const width of [390, 768, 1440]) {
+      const ctx = await browser.newContext({ viewport: { width, height: 900 }, baseURL: BASE });
+      await ctx.addInitScript((t) => localStorage.setItem('champbeam_theme', t), theme);
+      for (const route of SIGNED_OUT) {
+        const page = await ctx.newPage();
+        const errs: string[] = [];
+        page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text().slice(0, 160)); });
+        page.on('pageerror', (e) => errs.push(`pageerror ${String(e).slice(0, 160)}`));
+        await page.goto(route, { waitUntil: 'networkidle' });
+        await page.waitForTimeout(300);
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        if (overflow > 0) problems.push(`${theme} ${width} ${route}: page overflows ${overflow}px`);
+        if (errs.length) problems.push(`${theme} ${width} ${route}: console ${errs.join(' | ')}`);
+        const v = await contrast(page, axePath);
+        for (const s of v) problems.push(`${theme} ${width} ${route}: ${s.slice(0, 220)}`);
+        if (theme === 'paper') writeFileSync(path.join(OUT, `signed-out-${width}-${route.replace(/[^a-z0-9]+/gi, '_')}.png`), await page.screenshot({ fullPage: true }));
+        summary.push({ signedOut: route, theme, width, overflow, errors: errs.length, contrast: v.length });
+        await page.close();
+      }
+      await ctx.close();
+    }
+  }
+  expect([...new Set(problems)], [...new Set(problems)].join('\n')).toEqual([]);
 });

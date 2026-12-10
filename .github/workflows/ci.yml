@@ -101,7 +101,7 @@ jobs:
       - run: bash scripts/e2e-walk.sh --reporter=line
         working-directory: worker
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: always()  # screenshots on success too, so reviewers see real pages without running the walk
         with:
           name: walk-results
           path: frontend/e2e-walk-results/
