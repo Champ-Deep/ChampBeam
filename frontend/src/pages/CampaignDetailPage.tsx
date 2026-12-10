@@ -57,7 +57,7 @@ export function CampaignDetailPage() {
     }
   }, [name, dateRange, geoLevel]);
 
-  useEffect(() => { loadData(); }, [loadData]);
+  useEffect(() => { void loadData(); }, [loadData]);
 
   if (loading) return <div className="max-w-6xl mx-auto py-8 px-4"><LoadingSpinner /></div>;
   if (!detail) {

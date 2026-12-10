@@ -117,7 +117,7 @@ function AssignmentsCard({ members }: { members: MemberStats[] }) {
   const withdraw = useMutation({
     mutationFn: (id: string) => assignmentsApi.remove(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['org-assignments-made'] });
+      void queryClient.invalidateQueries({ queryKey: ['org-assignments-made'] });
       toast.success('Assignment withdrawn.');
     },
     onError: () => toast.error('Could not withdraw the assignment.'),
@@ -212,7 +212,7 @@ function MembersCard({ members, canAssignLeaders }: { members: MemberStats[]; ca
     mutationFn: ({ userId, leaderId }: { userId: string; leaderId: string | null }) =>
       orgApi.assignMemberLeader(userId, leaderId),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['org-members'] });
+      void queryClient.invalidateQueries({ queryKey: ['org-members'] });
       toast.success('Team updated.');
     },
     onError: (err: unknown) =>

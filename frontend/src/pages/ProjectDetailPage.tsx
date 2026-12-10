@@ -38,12 +38,14 @@ export function ProjectDetailPage() {
   }, [projectId]);
 
   useEffect(() => {
-    loadData();
+    void loadData();
   }, [loadData]);
 
   const copyToClipboard = (url: string) => {
-    navigator.clipboard.writeText(url);
-    toast.success('Copied to clipboard');
+    void navigator.clipboard.writeText(url).then(
+      () => toast.success('Copied to clipboard'),
+      () => toast.error('Could not copy. Select the link and copy it manually.'),
+    );
   };
 
   const loadUnassignedLinks = async () => {
@@ -75,7 +77,7 @@ export function ProjectDetailPage() {
 
   const handleOpenAddLinks = () => {
     setShowAddLinks(true);
-    loadUnassignedLinks();
+    void loadUnassignedLinks();
   };
 
   if (loading) {

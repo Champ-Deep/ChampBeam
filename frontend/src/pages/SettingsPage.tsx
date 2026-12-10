@@ -138,7 +138,7 @@ function PersonalSettings() {
       } else {
         toast.success('Domain added. Follow the setup steps below.');
       }
-      queryClient.invalidateQueries({ queryKey: ['domains'] });
+      void queryClient.invalidateQueries({ queryKey: ['domains'] });
     },
     onError: (err: unknown) => {
       const msg =
@@ -158,7 +158,7 @@ function PersonalSettings() {
     mutationFn: (id: string) => utmApi.setPrimaryDomain(id),
     onSuccess: () => {
       toast.success('Default domain updated. New links use it.');
-      queryClient.invalidateQueries({ queryKey: ['domains'] });
+      void queryClient.invalidateQueries({ queryKey: ['domains'] });
     },
     onError: (err: unknown) => {
       const msg =
@@ -173,7 +173,7 @@ function PersonalSettings() {
       utmApi.deleteDomain(id, force),
     onSuccess: () => {
       toast.success('Domain removed.');
-      queryClient.invalidateQueries({ queryKey: ['domains'] });
+      void queryClient.invalidateQueries({ queryKey: ['domains'] });
     },
     onError: (err: unknown) => {
       if (apiErrorStatus(err) === 409) {
@@ -579,7 +579,7 @@ function BuyDomainCard() {
       toast.success(`${domain.hostname} is being set up. Watch its status below.`);
       setResults(null);
       setQuery('');
-      queryClient.invalidateQueries({ queryKey: ['domains'] });
+      void queryClient.invalidateQueries({ queryKey: ['domains'] });
     },
     onError: (err: unknown) => {
       const msg = apiErrorDetail(err);

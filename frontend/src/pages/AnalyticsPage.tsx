@@ -157,7 +157,7 @@ function LinkAnalyticsOverview() {
     }
   }, [projectId, dateRange]);
 
-  useEffect(() => { loadDashboard(); }, [loadDashboard]);
+  useEffect(() => { void loadDashboard(); }, [loadDashboard]);
 
   // Load links for the Links tab
   const loadLinks = useCallback(async () => {
@@ -176,15 +176,15 @@ function LinkAnalyticsOverview() {
   }, [projectId]);
 
   useEffect(() => {
-    if (activeTab === 'links') loadLinks();
+    if (activeTab === 'links') void loadLinks();
   }, [activeTab, loadLinks]);
 
   useEffect(() => {
-    if (activeTab === 'projects' && !projectsTabLoaded) loadProjectOverviews();
+    if (activeTab === 'projects' && !projectsTabLoaded) void loadProjectOverviews();
   }, [activeTab, projectsTabLoaded, loadProjectOverviews]);
 
   useEffect(() => {
-    if (activeTab === 'campaigns') loadCampaigns();
+    if (activeTab === 'campaigns') void loadCampaigns();
   }, [activeTab, loadCampaigns]);
 
   const handleGeoLevelChange = async (level: 'country' | 'region' | 'city') => {

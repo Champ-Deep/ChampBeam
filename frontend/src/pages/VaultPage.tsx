@@ -65,8 +65,8 @@ export function VaultPage() {
       setLastBeam({ id: res.asset_id, url: res.beam_url });
       await navigator.clipboard.writeText(res.beam_url).catch(() => {});
       toast.success('Beam created and link copied to your clipboard.');
-      queryClient.invalidateQueries({ queryKey: ['links'] });
-      queryClient.invalidateQueries({ queryKey: ['assignments-mine'] });
+      void queryClient.invalidateQueries({ queryKey: ['links'] });
+      void queryClient.invalidateQueries({ queryKey: ['assignments-mine'] });
     },
     onError: (err: unknown) => toast.error(errDetail(err) ?? 'Could not create the beam.'),
   });
@@ -88,8 +88,8 @@ export function VaultPage() {
       toast.error(errDetail(err) ?? 'Could not update favorite.');
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ['vault-assets', submitted] });
-      queryClient.invalidateQueries({ queryKey: ['champvault-favorites'] });
+      void queryClient.invalidateQueries({ queryKey: ['vault-assets', submitted] });
+      void queryClient.invalidateQueries({ queryKey: ['champvault-favorites'] });
     },
   });
 
@@ -313,8 +313,10 @@ function AssetRow({
                 type="button"
                 className="text-green-700 hover:text-green-900"
                 onClick={() => {
-                  navigator.clipboard.writeText(lastBeamUrl);
-                  toast.success('Copied');
+                  void navigator.clipboard.writeText(lastBeamUrl).then(
+                    () => toast.success('Copied'),
+                    () => toast.error('Could not copy. Select the link and copy it manually.'),
+                  );
                 }}
                 aria-label="Copy beam link"
               >

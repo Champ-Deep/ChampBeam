@@ -53,8 +53,8 @@ export function LinksPage() {
 
   const refresh = useCallback(() => {
     // Counts (projects) and rows (links) both move when links are reassigned.
-    queryClient.invalidateQueries({ queryKey: ['projects'] });
-    queryClient.invalidateQueries({ queryKey: ['utm', 'links'] });
+    void queryClient.invalidateQueries({ queryKey: ['projects'] });
+    void queryClient.invalidateQueries({ queryKey: ['utm', 'links'] });
   }, [queryClient]);
 
   // --- Project form state ---
@@ -256,7 +256,7 @@ export function LinksPage() {
       return;
     }
 
-    moveLinks(payload.linkIds, targetId);
+    void moveLinks(payload.linkIds, targetId);
   };
 
   // ---------------------------------------------------------------
@@ -286,8 +286,10 @@ export function LinksPage() {
   };
 
   const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text);
-    toast.success('Copied to clipboard');
+    void navigator.clipboard.writeText(text).then(
+      () => toast.success('Copied to clipboard'),
+      () => toast.error('Could not copy. Select the link and copy it manually.'),
+    );
   };
 
   // ---------------------------------------------------------------
@@ -502,7 +504,7 @@ export function LinksPage() {
                   onChange={(e) => {
                     if (e.target.value === '') return;
                     const target = e.target.value === DROP_UNFILED ? DROP_UNFILED : e.target.value;
-                    moveLinks(selectedVisibleIds, target);
+                    void moveLinks(selectedVisibleIds, target);
                     e.currentTarget.selectedIndex = 0;
                   }}
                 >

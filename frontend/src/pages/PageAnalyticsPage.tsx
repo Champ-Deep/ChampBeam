@@ -81,7 +81,7 @@ export function PageAnalyticsPage() {
     }
   }, [pageId, dateRange, geoLevel]);
 
-  useEffect(() => { loadData(); }, [loadData]);
+  useEffect(() => { void loadData(); }, [loadData]);
 
   const handleGeoLevelChange = async (level: 'country' | 'region' | 'city') => {
     setGeoLevel(level);
