@@ -153,7 +153,9 @@ for (const width of [390, 768, 1440]) {
           if (!fab) return null;
           const r = fab.getBoundingClientRect();
           const below = document.elementsFromPoint(r.left + 8, r.top + 8).find((el) => !fab.contains(el));
-          return below && !['MAIN', 'BODY', 'HTML'].includes(below.tagName) && !below.contains(document.querySelector('main')) ? below.outerHTML.slice(0, 80) : null;
+          const hit = below && !['MAIN', 'BODY', 'HTML'].includes(below.tagName) && !below.contains(document.querySelector('main')) ? below.outerHTML.slice(0, 80) : null;
+          window.scrollTo(0, 0); // full-page screenshots draw sticky and fixed chrome where the page was scrolled
+          return hit;
         });
         if (underFab) problems.push(`${route}: content under the assistant button: ${underFab}`);
         if (pointer === 'coarse' && small.length) problems.push(`${route}: ${small.length} targets under 44px: ${small.slice(0, 6).join(', ')}`);

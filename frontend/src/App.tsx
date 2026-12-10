@@ -7,8 +7,8 @@ import { Navigation } from './components/layout/Navigation';
 import { Sidebar } from './components/layout/Sidebar';
 import { AssistantLauncher } from './components/AssistantDrawer';
 
-import { HomePage } from './pages/HomePage';
-// Route-level split: every page but home and auth loads on first visit.
+// Route-level split: every page but auth loads on first visit. Home is split too: its composer and landing pull in motion (about 570 kB of source).
+const HomePage = lazy(() => import('./pages/HomePage').then((m) => ({ default: m.HomePage })));
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })));
 const LinksPage = lazy(() => import('./pages/LinksPage').then((m) => ({ default: m.LinksPage })));
 const ProjectDetailPage = lazy(() => import('./pages/ProjectDetailPage').then((m) => ({ default: m.ProjectDetailPage })));
