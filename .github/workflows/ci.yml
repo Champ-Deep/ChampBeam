@@ -1,6 +1,7 @@
 # ChampBeam CI gate.
 #
-# Runs on every pull request and on every push to `staging` and `main`.
+# Runs on every pull request and on every push to any branch, so feature
+# branches get the same gate before a PR exists.
 # This workflow does not deploy. Production is the Cloudflare Worker in
 # worker/ (https://champbeam.com). Deploy is `npm run deploy` from worker/,
 # or Workers Builds with that directory as the root.
@@ -12,7 +13,7 @@ name: ci
 on:
   pull_request:
   push:
-    branches: [main, staging]
+    branches: ['**']
 
 concurrency:
   group: ci-${{ github.ref }}
