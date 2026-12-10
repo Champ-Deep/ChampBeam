@@ -7,6 +7,7 @@
  *   classifyVisitor(...)   -> what kind of network the visitor is on (E)
  */
 import { isHostingAsn } from "./geoip";
+import { parseUserAgent } from "./ua";
 
 export type Channel = "email" | "paid_social" | "organic_social" | "search" | "referral" | "qr" | "direct" | "in_app";
 export type VisitorType = "scanner" | "bot" | "hosting" | "vpn" | "business" | "mobile" | "residential";
@@ -70,6 +71,16 @@ export function detectScanner(args: {
   if (args.userAgent && SCANNER_UA.test(args.userAgent)) return true;
   if (args.asnOrg && SCANNER_ASN.test(args.asnOrg)) return true;
   return isHostingAsn(args.asnOrg) && !args.acceptLanguage;
+}
+
+/**
+ * True for a request a person did not make: a mail security scanner, a link preview bot or a
+ * crawler. Its event is still stored (marked), but it does not count as a click, view or open,
+ * and it does not use up a view limit, so a scanner opening every link in an email cannot
+ * inflate the numbers or burn a one-view share before the recipient gets there.
+ */
+export function isAutomatedVisit(args: { method: string; userAgent: string | null; asnOrg: string | null; acceptLanguage: string | null }): boolean {
+  return detectScanner(args) || parseUserAgent(args.userAgent ?? "").device_type === "bot";
 }
 
 /** null when nothing supports a claim (we never label a visitor "residential" by default). */

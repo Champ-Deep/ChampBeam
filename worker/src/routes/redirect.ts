@@ -14,7 +14,7 @@ import { captureLead, clientIp, gateCookieName, hasGateCookie, isVpnIp, leadCapt
 import { blockedPage, emailGatePage } from "../lib/accessPages";
 import { cfGeo } from "../lib/request";
 import { isPast } from "../lib/time";
-import { classifyChannel, classifyVisitor, detectScanner } from "../services/attribution";
+import { classifyChannel, classifyVisitor, detectScanner, isAutomatedVisit } from "../services/attribution";
 import { parseUserAgent } from "../services/ua";
 import { type Domain, requestHost, resolveDomain } from "../services/assetLookup";
 import {
@@ -146,9 +146,15 @@ export async function redirectLink(c: Ctx, shortCode: string): Promise<Response>
   if (isPast(link.expiresAt)) return blockedPage("expired", { brand });
   // 4. Atomic view cap + count. Fail open on a DB/tracking failure (the cap
   //    needs the DB; revoke/expiry above are already enforced).
+  const automated = isAutomatedVisit({
+    method: c.req.method,
+    userAgent: c.req.header("user-agent") ?? null,
+    asnOrg: cfGeo(c)?.asOrganization ?? null,
+    acceptLanguage: c.req.header("accept-language") ?? null,
+  });
   let status: LinkViewStatus;
   try {
-    status = await consumeLinkView(db, link.id, ip);
+    status = await consumeLinkView(db, link.id, ip, !automated);
   } catch (err) {
     console.error(`redirect: view gate failed for short_code=${shortCode}`, err);
     status = "ok";
