@@ -67,6 +67,7 @@ import {
   getOwnedFile,
   parseBodyWithFields,
   storageKey,
+  inActiveOrg,
 } from "./_files";
 
 export const router = new Hono<AppEnv>({ strict: false });
@@ -464,7 +465,7 @@ router.get("/", async (c) => {
   const rows = await c.var.db
     .select()
     .from(fileAssets)
-    .where(and(eq(fileAssets.userId, user.userId), ne(fileAssets.status, FILE_STATUS_DELETED)))
+    .where(and(eq(fileAssets.userId, user.userId), inActiveOrg(user.orgUuid), ne(fileAssets.status, FILE_STATUS_DELETED)))
     .orderBy(desc(fileAssets.createdAt));
   // Per-row reads run concurrently (sequential took 6.9 s on production D1); Promise.all keeps the order.
   return c.json(await Promise.all(rows.map((a) => fileResponse(c.var.db, c.var.settings, a))));

@@ -410,3 +410,10 @@ export async function blobAvailability(c: Ctx, rawId: string, user: TokenData, h
     return c.json({ status: "storage_error" }, 503);
   }
 }
+
+/**
+ * List filter for the caller's own files and pages: inside an organization, hide rows filed
+ * under a different organization (personal rows stay). Without an active org, no filter.
+ */
+export const inActiveOrg = (orgUuid: string | null | undefined) =>
+  orgUuid ? or(isNull(fileAssets.organizationId), eq(fileAssets.organizationId, orgUuid)) : undefined;

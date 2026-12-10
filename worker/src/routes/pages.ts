@@ -54,6 +54,7 @@ import {
   serveTarget,
   storageKey,
   type FileAsset,
+  inActiveOrg,
 } from "./_files";
 
 export const router = new Hono<AppEnv>({ strict: false });
@@ -383,7 +384,7 @@ router.get("/", async (c) => {
     .select()
     .from(fileAssets)
     .where(
-      and(eq(fileAssets.userId, user.userId), hostedCond, ne(fileAssets.status, FILE_STATUS_DELETED)),
+      and(eq(fileAssets.userId, user.userId), inActiveOrg(user.orgUuid), hostedCond, ne(fileAssets.status, FILE_STATUS_DELETED)),
     )
     .orderBy(desc(fileAssets.createdAt));
   // Pre-Beam-Pages uploads get a slug on first sight (persisted by ensureSlug).
