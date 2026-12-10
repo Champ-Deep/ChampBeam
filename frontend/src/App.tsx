@@ -1,5 +1,7 @@
-import { lazy, Suspense } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { lazy, Suspense, useEffect } from 'react';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { applyRouteMeta, routeMeta } from './lib/routeMeta';
+import { NotFoundPage } from './pages/NotFoundPage';
 import { useAuth } from './lib/authClient';
 import { ForgotPasswordPage, ResetPasswordPage, SignInPage, SignUpPage } from './pages/AuthPages';
 import { AnnouncementBanner } from './components/AnnouncementBanner';
@@ -70,9 +72,21 @@ function Chrome({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** Title, canonical and robots for the current route. */
+function RouteMetaSync() {
+  const { pathname } = useLocation();
+  const { isLoaded, isSignedIn } = useAuth();
+  useEffect(() => {
+    if (!isLoaded) return;
+    applyRouteMeta(routeMeta(pathname, { signedIn: !!isSignedIn, hostname: window.location.hostname }));
+  }, [pathname, isLoaded, isSignedIn]);
+  return null;
+}
+
 export default function App() {
   return (
     <div className="min-h-screen" style={{ background: 'var(--cb-bg)' }}>
+      <RouteMetaSync />
       <AnnouncementBanner />
       <Routes>
         <Route path="/sign-in/*" element={<SignInPage />} />
@@ -109,6 +123,7 @@ export default function App() {
                 <Route path="/settings" element={<ProtectedRoute><SettingsPage /></ProtectedRoute>} />
                 <Route path="/admin/orgs" element={<ProtectedRoute><AdminOrgsPage /></ProtectedRoute>} />
                 <Route path="/accept-invitation/:id" element={<AcceptInvitationPage />} />
+                <Route path="*" element={<NotFoundPage />} />
             </Routes>
             </Suspense>
           </Chrome>

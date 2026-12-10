@@ -153,7 +153,7 @@ jobs:
             echo "ENVIRONMENT=development"
             echo "FRONTEND_URL=http://127.0.0.1:8799"
             echo "REDIRECT_BASE_URL=http://127.0.0.1:8799"
-            echo "PLATFORM_REDIRECT_HOST=127.0.0.1,localhost"
+            echo "PLATFORM_REDIRECT_HOST=127.0.0.1:8799,127.0.0.1,localhost"
             echo "BETTER_AUTH_URL=http://127.0.0.1:8799"
             echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)"
             echo "STORAGE_UPLOAD_SECRET=$(openssl rand -hex 16)"
@@ -170,7 +170,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
         working-directory: frontend
       - name: Phone, tablet and desktop
-        run: npx playwright test e2e/responsive.spec.ts
+        run: npx playwright test e2e/responsive.spec.ts e2e/journey.spec.ts
         working-directory: frontend
         env:
           E2E_BASE_URL: http://127.0.0.1:8799
