@@ -1,5 +1,5 @@
 /**
- * /api/v1/utm/analytics/* — the analytics half of backend/app/api/v1/utm.py,
+ * /api/v1/utm/analytics/*: the analytics half of backend/app/api/v1/utm.py,
  * registered on the utm router by registerAnalytics().
  *
  * SQL translation notes (Postgres -> SQLite/D1):
@@ -129,7 +129,7 @@ const CE_JOIN_LC = "click_events ce JOIN link_clicks lc ON ce.link_id = lc.id";
 
 // Obvious consumer ISPs / clouds / hosting to drop from the free "asn" fallback,
 // where we only have the network owner (not a real business-vs-isp classifier).
-// With a firmographic provider this is unnecessary — company_type does the job.
+// With a firmographic provider this is unnecessary: company_type does the job.
 const NETWORK_NOISE = [
   "comcast", "verizon", "at&t", "att ", "spectrum", "charter", "cox ", "centurylink",
   "t-mobile", "sprint", "vodafone", "telstra", "orange", "telefonica", "deutsche telekom",
@@ -151,7 +151,7 @@ function intentTemperature(recencyDays: number, opens: number): "hot" | "warm" |
 }
 const TEMP_RANK = { hot: 0, warm: 1, cool: 2 } as const;
 
-/** "Caller owns this event" — the event's link or file belongs to the user. */
+/** "Caller owns this event": the event's link or file belongs to the user. */
 const OWNED_EVENT = `(ce.link_id IN (SELECT id FROM link_clicks WHERE user_id = ?)
   OR ce.file_id IN (SELECT id FROM file_assets WHERE user_id = ?))`;
 
@@ -374,7 +374,7 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
   });
 
   // ==========================================================================
-  // Company intent (reverse-IP) — which companies open the caller's content
+  // Company intent (reverse-IP): which companies open the caller's content
   // ==========================================================================
 
   router.get("/analytics/company-intent", async (c) => {
@@ -470,7 +470,7 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
   });
 
   // ==========================================================================
-  // Opens geo map — where the caller's links & files are being opened
+  // Opens geo map: where the caller's links & files are being opened
   // ==========================================================================
 
   router.get("/analytics/geo", async (c) => {

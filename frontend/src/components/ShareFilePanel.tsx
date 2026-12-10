@@ -482,7 +482,7 @@ function HtmlAsPageCreator({
           />
           <p className="text-xs text-slate-500 mt-1 font-mono">/p/{slug || 'your-page'}</p>
           {slug && !slugValid && (
-            <p className="text-xs text-red-600 mt-1">Use 3–60 lowercase letters, numbers and hyphens.</p>
+            <p className="text-xs text-red-600 mt-1">Use 3 to 60 lowercase letters, numbers and hyphens.</p>
           )}
         </div>
       </div>

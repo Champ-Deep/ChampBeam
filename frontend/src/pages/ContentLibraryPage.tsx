@@ -233,7 +233,7 @@ function ContentRow({
           )}
           {isVault && (
             <p className="text-xs text-slate-400 mt-1">
-              Live ChampVault asset — each share re-mints a fresh delivery link on open.
+              Live ChampVault asset. Each share re-mints a fresh delivery link on open.
             </p>
           )}
           {content.my_share && <MyShareRow url={content.my_share.share_url} opens={content.my_share.opens} />}
@@ -536,7 +536,7 @@ function ChampVaultPicker() {
         )}
       </div>
       <p className="mt-2 text-xs text-slate-500">
-        Added assets stay in sync — each share re-mints a fresh delivery link on open.
+        Added assets stay in sync. Each share re-mints a fresh delivery link on open.
       </p>
     </div>
   );

@@ -36,7 +36,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 }
 
 // Requires an active organization. `team` limits to the team-analytics tier
-// (admins + leaders). The backend enforces the real authorization — this just
+// (admins + leaders). The backend enforces the real authorization. This just
 // keeps the UI honest.
 function OrgRoute({ team = false, children }: { team?: boolean; children: React.ReactNode }) {
   const { inOrg, canReport, isLoading, error } = useOrgContext();

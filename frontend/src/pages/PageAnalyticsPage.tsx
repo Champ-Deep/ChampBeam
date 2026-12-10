@@ -288,7 +288,7 @@ export function PageAnalyticsPage() {
                       </td>
                       <td className="px-4 py-3 text-sm text-slate-600">{event.browser || '--'}</td>
                       <td className="px-4 py-3 text-sm text-slate-500 max-w-[220px] truncate" title={event.ref ?? undefined}>
-                        {event.ref ?? <span className="text-gray-300">—</span>}
+                        {event.ref ?? <span className="text-gray-300">-</span>}
                       </td>
                       <td className="px-4 py-3 text-center">
                         {event.is_vpn ? <Badge variant="danger" size="sm">VPN</Badge> : <span className="text-gray-300">-</span>}
