@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { createRequire } from 'node:module';
 
 // Phone, tablet and desktop check against a running app (E2E_BASE_URL, e.g. a local
 // `wrangler dev` with the built frontend). Each page must render with no horizontal
@@ -8,7 +9,7 @@ import { test, expect, type Page } from '@playwright/test';
 // sign-up endpoint, so this never runs against production by default.
 const BASE = process.env.E2E_BASE_URL;
 const WIDTHS = [390, 834, 1440];
-const SIGNED_OUT = ['/', '/sign-in'];
+const SIGNED_OUT = ['/', '/?look=editorial', '/sign-in', '/sign-up'];
 const SIGNED_IN = ['/', '/links', '/analytics', '/files', '/pages', '/settings'];
 
 async function noSideScroll(page: Page, where: string) {
@@ -27,11 +28,22 @@ async function noSideScroll(page: Page, where: string) {
   expect(scroll, `${where}: page is ${scroll}px wide in a ${inner}px window (first overflow: ${culprit})`).toBeLessThanOrEqual(inner + 1);
 }
 
+async function noContrastProblems(page: Page, where: string) {
+  await page.addScriptTag({ path: createRequire(import.meta.url).resolve('axe-core/axe.min.js') });
+  const v = await page.evaluate(async () => {
+    // @ts-expect-error axe is injected above
+    const res = await window.axe.run(document, { runOnly: ['color-contrast'] });
+    return res.violations.flatMap((x: { impact: string; nodes: { target: string[]; any: { message: string }[] }[] }) =>
+      ['serious', 'critical'].includes(x.impact) ? x.nodes.map((n) => `${n.target.join(' ')} ${n.any[0]?.message ?? ''}`) : []);
+  });
+  expect(v, `${where}: contrast problems\n${v.join('\n')}`).toEqual([]);
+}
+
 async function shoot(page: Page, name: string) {
   await page.screenshot({ path: `e2e-shots/${name}.png`, fullPage: true });
 }
 
-const slug = (p: string) => (p === '/' ? 'home' : p.replace(/\W+/g, '-').replace(/^-|-$/g, ''));
+const slug = (p: string) => (p === '/' ? 'home' : p.startsWith('/?') ? `home-${p.slice(2).replace(/\W+/g, '-')}` : p.replace(/\W+/g, '-').replace(/^-|-$/g, ''));
 
 test.describe('responsive: phone, tablet, desktop', () => {
   test.skip(!BASE, 'Set E2E_BASE_URL to a running app to run.');
@@ -42,8 +54,13 @@ test.describe('responsive: phone, tablet, desktop', () => {
       for (const path of SIGNED_OUT) {
         await page.goto(path, { waitUntil: 'networkidle' });
         await expect(page.getByRole('heading').first()).toBeVisible();
+        if (path.startsWith('/?') || path === '/') {
+          // The way in is on the first screen at every width.
+          await expect(page.getByRole('link', { name: 'Create your account' }).first()).toBeInViewport();
+        }
         await noSideScroll(page, `${path} at ${width}`);
         await shoot(page, `signed-out-${slug(path)}-${width}`);
+        if (width === 1440) await noContrastProblems(page, path);
       }
     });
 
