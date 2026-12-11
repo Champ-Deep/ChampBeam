@@ -2,7 +2,7 @@
 #
 # Runs on every pull request and on every push to any branch, so feature
 # branches get the same gate before a PR exists.
-# This workflow does not deploy. Production is the Cloudflare Worker in
+# This workflow does not deploy (deploy.yml does, after it passes on main). Production is the Cloudflare Worker in
 # worker/ (https://champbeam.com). Deploy is `npm run deploy` from worker/,
 # or Workers Builds with that directory as the root.
 # The backend and image jobs cover the legacy FastAPI app in backend/.
