@@ -112,7 +112,7 @@ class Settings(BaseSettings):
     # workspace). Comma-separated "name:key" pairs; requests present the key in
     # an X-Service-Key header and resolve to the pre-provisioned service user
     # service+{name}@championsmail.com. Keys are only accepted on an explicit
-    # route allowlist (see app.core.service_auth) — never on reads.
+    # route allowlist (see app.core.service_auth), never on reads.
     service_api_keys: str = ""
 
     # Beam Pages (hosted single-file HTML). The size cap is separate from the
@@ -177,6 +177,60 @@ class Settings(BaseSettings):
     anon_file_ttl_seconds: int = 24 * 3600
     anon_sweep_interval_seconds: int = 900
 
+    intranet_mode: bool = False
+    intranet_max_file_bytes: int = 5 * 1024 * 1024 * 1024
+    intranet_blocked_extensions: str = (
+        "exe,msi,bat,cmd,com,scr,pif,vbs,vbe,js,jse,wsf,wsh,ps1,psm1,hta,cpl,jar,dll,lnk,reg,iso,img"
+    )
+    intranet_invite_ttl_days: int = 7
+    intranet_max_expiry_days: int = 90
+    intranet_download_lease_seconds: int = 300
+    intranet_invite_redirect_url: str = ""
+    intranet_org_ids: str = ""
+
+    clamd_host: str = ""
+    clamd_port: int = 3310
+    clamd_timeout_s: float = 120.0
+    clamd_max_stream_bytes: int = 25 * 1024 * 1024
+    intranet_scan_retry_seconds: int = 900
+
+    clef_url: str = ""
+    clef_token: str = ""
+    clef_timeout_s: float = 20.0
+    review_agent_allow_mock: bool = False
+    review_agent_excerpt_bytes: int = 4096
+    review_agent_benchmark_max_rows: int = 500
+
+    jev_api_key: str = ""
+    jev_url: str = "https://openrouter.ai/api/alpha/decisions"
+    jev_model: str = "typesafe/jev-1.13"
+    jev_timeout_s: float = 20.0
+    jev_signoff_ref: str = ""
+
+    @property
+    def clamd_configured(self) -> bool:
+        return bool(self.clamd_host)
+
+    @property
+    def clef_configured(self) -> bool:
+        return bool(self.clef_url)
+
+    @property
+    def jev_configured(self) -> bool:
+        return bool(self.jev_api_key)
+
+    @property
+    def intranet_org_id_set(self) -> set[str]:
+        return {o.strip() for o in self.intranet_org_ids.split(",") if o.strip()}
+
+    @property
+    def intranet_blocked_extension_set(self) -> set[str]:
+        return {
+            e.strip().lower().lstrip(".")
+            for e in self.intranet_blocked_extensions.split(",")
+            if e.strip()
+        }
+
     # MongoDB GridFS storage backend (STORAGE_BACKEND=mongo). Stores file bytes
     # in GridFS, handy on Railway (one-click Mongo plugin, no volume needed,
     # survives redeploys). The app's primary DB stays PostgreSQL; Mongo holds
@@ -194,7 +248,7 @@ class Settings(BaseSettings):
     maxmind_license_key: str = ""  # Required to download/update GeoLite2 DB
 
     # MaxMind GeoIP2 web service (GeoIP Insights / City / Country). Unlike the
-    # local .mmdb files this is an HTTPS REST call — datacenter-safe, so it fixes
+    # local .mmdb files this is an HTTPS REST call, datacenter-safe, so it fixes
     # "Unknown" geo on Railway/any PaaS without shipping a database. Insights adds
     # anonymizer traits (VPN/proxy/hosting/Tor) for VPN detection. Auth = account
     # id + license key. Host: geoip.maxmind.com for paid GeoIP2 (Insights lives
@@ -205,7 +259,7 @@ class Settings(BaseSettings):
     maxmind_ws_endpoint: str = "insights"
 
     # Credit + spend tracking. Every web-service response carries MaxMind's own
-    # "queries_remaining", so the balance is observed for free — no billing API.
+    # "queries_remaining", so the balance is observed for free, no billing API.
     # Set the unit price to whatever your credit pack actually cost per query
     # (pack price / queries) to turn usage into dollars; 0 hides spend figures.
     maxmind_unit_price_usd: float = 0.0
@@ -218,7 +272,7 @@ class Settings(BaseSettings):
     #              (rough "network" signal, no firmographics). No external call.
     #   "ipinfo" - IPinfo's IP-to-Company add-on (real company name/domain/type);
     #              needs IPINFO_API_TOKEN on a plan that includes the company data.
-    # Swap providers without touching app code — see app/services/company_intel.py.
+    # Swap providers without touching app code, see app/services/company_intel.py.
     company_intel_provider: str = "asn"
     ipinfo_api_token: str = ""
 
@@ -244,7 +298,7 @@ class Settings(BaseSettings):
         ``PLATFORM_REDIRECT_HOST`` may be a comma-separated list so that, when
         you change the backend's public URL, the OLD host can keep serving
         previously-issued ``/r/`` and ``/f/`` links (whose URLs embed that host)
-        while the new host takes over — no shared link breaks. The host derived
+        while the new host takes over, no shared link breaks. The host derived
         from ``redirect_base_url`` is always included.
         """
         hosts: set[str] = set()
@@ -434,7 +488,7 @@ class Settings(BaseSettings):
         SQLAlchemy needs ``postgresql+asyncpg://``. If DATABASE_URL is already an
         explicit ``+driver`` URL it is passed through untouched.
 
-        Note: this only fixes the *scheme* — a wrong password/host in
+        Note: this only fixes the *scheme*, a wrong password/host in
         DATABASE_URL still fails auth at connect time. On Railway, set
         ``DATABASE_URL=${{Postgres.DATABASE_URL}}`` (a reference) so the password
         can never drift out of sync with the database service.

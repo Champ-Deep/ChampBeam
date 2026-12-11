@@ -1,4 +1,5 @@
 import { useMemo, useState, useCallback } from 'react';
+import { linkShareUrl } from '../lib/linkUrl';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { LinkGenerator } from './LinkGenerator';
 import { PresetsManager } from './PresetsManager';
@@ -53,8 +54,8 @@ export function LinksPage() {
 
   const refresh = useCallback(() => {
     // Counts (projects) and rows (links) both move when links are reassigned.
-    queryClient.invalidateQueries({ queryKey: ['projects'] });
-    queryClient.invalidateQueries({ queryKey: ['utm', 'links'] });
+    void queryClient.invalidateQueries({ queryKey: ['projects'] });
+    void queryClient.invalidateQueries({ queryKey: ['utm', 'links'] });
   }, [queryClient]);
 
   // --- Project form state ---
@@ -256,7 +257,7 @@ export function LinksPage() {
       return;
     }
 
-    moveLinks(payload.linkIds, targetId);
+    void moveLinks(payload.linkIds, targetId);
   };
 
   // ---------------------------------------------------------------
@@ -286,8 +287,10 @@ export function LinksPage() {
   };
 
   const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text);
-    toast.success('Copied to clipboard');
+    void navigator.clipboard.writeText(text).then(
+      () => toast.success('Copied to clipboard'),
+      () => toast.error('Could not copy. Select the link and copy it manually.'),
+    );
   };
 
   // ---------------------------------------------------------------
@@ -502,7 +505,7 @@ export function LinksPage() {
                   onChange={(e) => {
                     if (e.target.value === '') return;
                     const target = e.target.value === DROP_UNFILED ? DROP_UNFILED : e.target.value;
-                    moveLinks(selectedVisibleIds, target);
+                    void moveLinks(selectedVisibleIds, target);
                     e.currentTarget.selectedIndex = 0;
                   }}
                 >
@@ -658,20 +661,21 @@ export function LinksPage() {
                             )}
                           </td>
 
-                          {/* Redirect URL */}
+                          {/* Redirect URL: the readable /s/{name} when the link has one */}
                           <td className="px-4 py-3 text-sm max-w-[180px]">
-                            {link.redirect_url ? (
+                            {linkShareUrl(link) ? (
                               <div className="flex items-center gap-1">
                                 <span
                                   className="font-mono text-xs text-slate-700 truncate max-w-[140px]"
-                                  title={link.redirect_url}
+                                  title={linkShareUrl(link) ?? undefined}
                                 >
-                                  {link.redirect_url}
+                                  {linkShareUrl(link)}
                                 </span>
                                 <button
-                                  onClick={() => copyToClipboard(link.redirect_url ?? '')}
+                                  onClick={() => copyToClipboard(linkShareUrl(link) ?? '')}
                                   className="text-slate-400 hover:text-brand-purple transition-colors flex-shrink-0"
-                                  title="Copy redirect URL"
+                                  title="Copy link"
+                                  aria-label="Copy link"
                                 >
                                   <Copy className="h-3.5 w-3.5" />
                                 </button>
@@ -703,8 +707,8 @@ export function LinksPage() {
                           {/* Actions */}
                           <td className="px-4 py-3 text-center">
                             <div className="flex items-center justify-center gap-1">
-                              {link.redirect_url && (
-                                <QrButton value={link.redirect_url} />
+                              {linkShareUrl(link) && (
+                                <QrButton value={linkShareUrl(link) ?? ''} />
                               )}
                               <button
                                 onClick={() => navigate(`/analytics/link/${link.link_id}`)}

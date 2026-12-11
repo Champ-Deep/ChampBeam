@@ -315,7 +315,7 @@ function ManageFiles() {
       return;
     }
 
-    moveFiles(payload.fileIds, targetId);
+    void moveFiles(payload.fileIds, targetId);
   };
 
   // ---------------------------------------------------------------
@@ -381,8 +381,10 @@ function ManageFiles() {
   }
 
   function copyUrl(url: string) {
-    navigator.clipboard.writeText(url);
-    toast.success('Copied link.');
+    void navigator.clipboard.writeText(url).then(
+      () => toast.success('Copied link.'),
+      () => toast.error('Could not copy. Select the link and copy it manually.'),
+    );
   }
 
   // ---------------------------------------------------------------
@@ -600,7 +602,7 @@ function ManageFiles() {
                   onChange={(e) => {
                     if (e.target.value === '') return;
                     const target = e.target.value === DROP_UNFILED ? DROP_UNFILED : e.target.value;
-                    moveFiles(selectedVisibleIds, target);
+                    void moveFiles(selectedVisibleIds, target);
                     e.currentTarget.selectedIndex = 0;
                   }}
                 >

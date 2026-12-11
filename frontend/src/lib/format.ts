@@ -37,3 +37,20 @@ export function formatRelative(iso: string | null | undefined, fallback = 'never
 export function downloadLink(url: string): string {
   return `${url}${url.includes('?') ? '&' : '?'}dl=1`;
 }
+
+/** "1 location" / "3 locations"; pass `many` for irregular plurals. */
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/**
+ * Short stable label for a stored visitor key ("V-3F2A9C"): the same key gives the same label on every row,
+ * so an owner can tell visitors apart without reading cookie ids or IPs. FNV-1a, display only.
+ */
+export function visitorLabel(key: string | null | undefined): { label: string; how: string } | null {
+  if (!key) return null;
+  let h = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 0x01000193);
+  const label = `V-${(h >>> 0).toString(16).toUpperCase().padStart(8, '0').slice(0, 6)}`;
+  return { label, how: key.startsWith('ip:') ? 'Identified by IP address (no browser cookie on this open)' : 'Identified by browser cookie' };
+}

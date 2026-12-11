@@ -1,5 +1,5 @@
 /**
- * Port of backend/app/api/v1/files.py — mounted at /api/v1/files.
+ * Port of backend/app/api/v1/files.py: mounted at /api/v1/files.
  *
  * File hosting: upload + manage assets served on /f/{code} (the public serve
  * routes live in routes/filesServe.ts).
@@ -9,6 +9,8 @@
  * credentials are configured) -> POST /{id}/finalize -> GET /{id}/status.
  */
 import { Hono } from "hono";
+import { REAL_CLICK } from "./_utmHelpers";
+import { visitorKey } from "../services/utm";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { AppEnv, Ctx } from "../env";
@@ -65,6 +67,7 @@ import {
   getOwnedFile,
   parseBodyWithFields,
   storageKey,
+  inActiveOrg,
 } from "./_files";
 
 export const router = new Hono<AppEnv>({ strict: false });
@@ -462,7 +465,7 @@ router.get("/", async (c) => {
   const rows = await c.var.db
     .select()
     .from(fileAssets)
-    .where(and(eq(fileAssets.userId, user.userId), ne(fileAssets.status, FILE_STATUS_DELETED)))
+    .where(and(eq(fileAssets.userId, user.userId), inActiveOrg(user), ne(fileAssets.status, FILE_STATUS_DELETED)))
     .orderBy(desc(fileAssets.createdAt));
   // Per-row reads run concurrently (sequential took 6.9 s on production D1); Promise.all keeps the order.
   return c.json(await Promise.all(rows.map((a) => fileResponse(c.var.db, c.var.settings, a))));
@@ -472,7 +475,7 @@ router.get("/", async (c) => {
 router.patch("/:file_id", async (c) => {
   const user = await requireAuth(c);
   const { data, fields } = await parseBodyWithFields(c, FileUpdateRequest);
-  const asset = await getOwnedFile(c, c.req.param("file_id"), user.userId);
+  const asset = await getOwnedFile(c, c.req.param("file_id"), user);
   if (fields.has("project_id")) {
     let projectId: string | null = null;
     if (data.project_id) {
@@ -498,7 +501,7 @@ router.patch("/:file_id", async (c) => {
 router.put("/:file_id/access", async (c) => {
   const user = await requireAuth(c);
   const { data, fields } = await parseBodyWithFields(c, FileAccessRequest);
-  const asset = await getOwnedFile(c, c.req.param("file_id"), user.userId);
+  const asset = await getOwnedFile(c, c.req.param("file_id"), user);
   await assertDomainEditable(c.var.db, user, asset.domainId);
   const now = nowIso();
   const updates: Partial<typeof fileAssets.$inferInsert> = {};
@@ -520,7 +523,9 @@ router.put("/:file_id/access", async (c) => {
 /** Emails captured by this file's access gate (owner only). */
 router.get("/:file_id/leads", async (c) => {
   const user = await requireAuth(c);
-  const asset = await getOwnedFile(c, c.req.param("file_id"), user.userId);
+  const asset = await getOwnedFile(c, c.req.param("file_id"), user);
+  // Visitor emails and IPs on an org host belong to the org: a removed or viewer-demoted owner reads none of them.
+  await assertDomainEditable(c.var.db, user, asset.domainId);
   const rows = await c.var.db
     .select()
     .from(accessLeads)
@@ -535,7 +540,7 @@ router.get("/:file_id/leads", async (c) => {
  */
 router.get("/:file_id/pages", async (c) => {
   const user = await requireAuth(c);
-  const asset = await getOwnedFile(c, c.req.param("file_id"), user.userId);
+  const asset = await getOwnedFile(c, c.req.param("file_id"), user);
   const rows = await c.var.db
     .select({
       page: pageEngagements.page,
@@ -565,10 +570,12 @@ router.get("/:file_id/pages", async (c) => {
 async function analyticsScope(c: Ctx) {
   const q = parseQuery(c, AnalyticsQuery);
   const user = await requireAuth(c);
-  const asset = await getOwnedFile(c, c.req.param("file_id") ?? "", user.userId);
+  const asset = await getOwnedFile(c, c.req.param("file_id") ?? "", user);
+  await assertDomainEditable(c.var.db, user, asset.domainId);
   const [start, end] = dateRange(q.days ?? 30, q.start_date, q.end_date);
   const where = and(
     eq(clickEvents.fileId, asset.id),
+    sql.raw(REAL_CLICK.replaceAll("ce.", "click_events.")),
     sql`${clickEvents.clickedAt} >= ${start}`,
     sql`${clickEvents.clickedAt} <= ${end}`,
   );
@@ -610,6 +617,7 @@ router.get("/:file_id/events", async (c) => {
   return c.json(
     events.map((e) => ({
       id: e.id,
+      visitor_key: visitorKey(e.visitorId, e.ipAddress),
       ip_address: e.ipAddress,
       device_type: e.deviceType,
       browser: e.browser,
@@ -622,6 +630,9 @@ router.get("/:file_id/events", async (c) => {
       is_vpn: !!e.isVpn,
       asn_org: e.asnOrg,
       clicked_at: isoUtc(e.clickedAt),
+      company_name: e.companyName ?? null,
+      company_domain: e.companyDomain ?? null,
+      company_type: e.companyType ?? null,
     })),
   );
 });

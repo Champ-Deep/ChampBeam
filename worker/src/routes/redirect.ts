@@ -1,11 +1,11 @@
 /**
  * Redirect endpoint for tracked short links. Port of backend/app/api/redirect.py
- * — mounted at / (/r/{short_code}).
+ *, mounted at / (/r/{short_code}).
  *
  * Exports `redirectLink(c, shortCode)` so /s/{short_code} (shortLinks.ts) is a
  * full alias of /r.
  */
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { AppEnv, Ctx, Settings } from "../env";
 import type { Db } from "../db/client";
@@ -14,6 +14,8 @@ import { captureLead, clientIp, gateCookieName, hasGateCookie, isVpnIp, leadCapt
 import { blockedPage, emailGatePage } from "../lib/accessPages";
 import { cfGeo } from "../lib/request";
 import { isPast } from "../lib/time";
+import { classifyChannel, classifyVisitor, detectScanner, isAutomatedVisit } from "../services/attribution";
+import { parseUserAgent } from "../services/ua";
 import { type Domain, requestHost, resolveDomain } from "../services/assetLookup";
 import {
   captureVisit,
@@ -31,17 +33,37 @@ export const router = new Hono<AppEnv>({ strict: false });
 const GATE_COOKIE_MAX_AGE = 60 * 60 * 24 * 30;
 
 async function findLink(db: Db, domain: Domain | null, shortCode: string): Promise<LinkClick | null> {
+  // A domain with legacyPlatformBefore (share.lakeb2b.com) also resolves older platform-bucket links, as lookupAsset does for files.
   const row = await db
     .select()
     .from(linkClicks)
     .where(
       and(
         eq(linkClicks.shortCode, shortCode),
-        domain === null ? isNull(linkClicks.domainId) : eq(linkClicks.domainId, domain.id),
+        domain === null
+          ? isNull(linkClicks.domainId)
+          : or(eq(linkClicks.domainId, domain.id), domain.legacyPlatformBefore ? and(isNull(linkClicks.domainId), lt(linkClicks.createdAt, domain.legacyPlatformBefore)) : sql`0`),
       ),
     )
+    .orderBy(sql`CASE WHEN ${linkClicks.domainId} IS NULL THEN 1 ELSE 0 END`)
     .get();
-  return row ?? null;
+  if (row) return row;
+  // Named links (/s/{alias}): only lowercase names exist, and a short code always wins.
+  const name = shortCode.toLowerCase();
+  const named = await db
+    .select()
+    .from(linkClicks)
+    .where(
+      and(
+        eq(linkClicks.alias, name),
+        domain === null
+          ? isNull(linkClicks.domainId)
+          : or(eq(linkClicks.domainId, domain.id), domain.legacyPlatformBefore ? and(isNull(linkClicks.domainId), lt(linkClicks.createdAt, domain.legacyPlatformBefore)) : sql`0`),
+      ),
+    )
+    .orderBy(sql`CASE WHEN ${linkClicks.domainId} IS NULL THEN 1 ELSE 0 END`)
+    .get();
+  return named ?? null;
 }
 
 /**
@@ -67,6 +89,17 @@ async function resolveDestination(settings: Settings, link: LinkClick): Promise<
     if (destination && destination.startsWith("champvault://")) destination = null;
   }
   return destination || null;
+}
+
+/** Append cb_id=<click event id> so a later lead/sale can name its click. Unparseable URLs pass through. */
+export function withClickId(destination: string, clickId: string): string {
+  try {
+    const u = new URL(destination);
+    u.searchParams.set("cb_id", clickId);
+    return u.toString();
+  } catch {
+    return destination;
+  }
 }
 
 /**
@@ -97,23 +130,31 @@ export async function redirectLink(c: Ctx, shortCode: string): Promise<Response>
 
   // --- Access gates (before counting a view) ---------------------------
   // 1. Email gate: capture a lead before granting access.
-  if (link.requireEmail && !hasGateCookie(c, shortCode)) {
+  // The unlock cookie is keyed by the link itself, so a code and a name of one link share it and two links never do.
+  // Cookies set before this change were keyed by the short code; those still count on the code path.
+  if (link.requireEmail && !hasGateCookie(c, link.id) && !(shortCode === link.shortCode && hasGateCookie(c, shortCode))) {
     return emailGatePage({ action: `/r/${shortCode}/unlock`, brand });
   }
   // 2. VPN/proxy block.
   if (link.blockVpn && (await isVpnIp({ settings, db }, ip, { cf: cfGeo(c) }))) {
     return blockedPage("vpn", { brand });
   }
-  // 3. Self-destruct checks on the already-loaded row — enforced even if the
+  // 3. Self-destruct checks on the already-loaded row, enforced even if the
   //    counter write below fails (the redirect must survive tracking outages,
   //    but revoked/expired links must still be blocked).
   if (link.revokedAt != null) return blockedPage("revoked", { brand });
   if (isPast(link.expiresAt)) return blockedPage("expired", { brand });
   // 4. Atomic view cap + count. Fail open on a DB/tracking failure (the cap
   //    needs the DB; revoke/expiry above are already enforced).
+  const automated = isAutomatedVisit({
+    method: c.req.method,
+    userAgent: c.req.header("user-agent") ?? null,
+    asnOrg: cfGeo(c)?.asOrganization ?? null,
+    acceptLanguage: c.req.header("accept-language") ?? null,
+  });
   let status: LinkViewStatus;
   try {
-    status = await consumeLinkView(db, link.id, ip);
+    status = await consumeLinkView(db, link.id, ip, !automated);
   } catch (err) {
     console.error(`redirect: view gate failed for short_code=${shortCode}`, err);
     status = "ok";
@@ -124,21 +165,39 @@ export async function redirectLink(c: Ctx, shortCode: string): Promise<Response>
   if (!destination) return redirectResponse("/", 302);
 
   // Best-effort event insert (the view was already counted atomically above).
+  let finalUrl = destination;
   try {
     const visit = captureVisit(c, ip);
+    const asnOrg = visit.cf.asOrganization;
+    const isScanner = detectScanner({
+      method: c.req.method,
+      userAgent: visit.userAgent,
+      asnOrg,
+      acceptLanguage: c.req.header("accept-language") ?? null,
+    });
     const eventId = await insertClickEvent(db, {
       linkId: link.id,
       ipAddress: ip,
       userAgent: visit.userAgent,
       referrer: visit.referrer,
       domainId: domain ? domain.id : null,
+      channel: classifyChannel({ referrer: visit.referrer, utmMedium: link.utmMedium, utmSource: link.utmSource }),
+      visitorType: classifyVisitor({
+        isScanner,
+        deviceType: parseUserAgent(visit.userAgent ?? "").device_type,
+        isVpn: false,
+        asnOrg,
+        companyType: null,
+      }),
+      isScanner,
     });
     if (eventId && ip) scheduleGeoEnrichment(c, eventId, visit);
+    if (eventId && link.trackConversions) finalUrl = withClickId(destination, eventId);
   } catch (err) {
     console.error(`redirect: click event insert failed for short_code=${shortCode} link_id=${link.id}`, err);
   }
 
-  return redirectResponse(destination, 302);
+  return redirectResponse(finalUrl, 302);
 }
 
 router.get("/r/:short_code", (c) => redirectLink(c, c.req.param("short_code")));
@@ -162,7 +221,7 @@ router.post("/r/:short_code/unlock", async (c) => {
   const resp = redirectResponse(`/r/${shortCode}`, 303);
   resp.headers.append(
     "set-cookie",
-    starletteCookie(gateCookieName(shortCode), "1", { maxAge: GATE_COOKIE_MAX_AGE, httpOnly: true, sameSite: "lax", secure: isHttps(c) }),
+    starletteCookie(gateCookieName(link.id), "1", { maxAge: GATE_COOKIE_MAX_AGE, httpOnly: true, sameSite: "lax", secure: isHttps(c) }),
   );
   return resp;
 });

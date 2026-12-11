@@ -97,7 +97,7 @@ describe("injection", () => {
 describe("slugs", () => {
   it("validateSlug normalizes and enforces rules", () => {
     expect(pages.validateSlug("  My-Page ")).toBe("my-page");
-    expectHttp(() => pages.validateSlug("-bad"), 400, /Slug must be 3–60/);
+    expectHttp(() => pages.validateSlug("-bad"), 400, /Slug must be 3 to 60/);
     expectHttp(() => pages.validateSlug("ab"), 400);
     expectHttp(() => pages.validateSlug("admin"), 400, "'admin' is reserved.");
   });

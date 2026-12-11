@@ -37,8 +37,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     };
 
     const sizes = {
-      sm: 'h-8 px-3 text-sm gap-1.5',
-      md: 'h-10 px-4 text-sm gap-2',
+      sm: 'h-8 px-3 text-sm gap-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11', // 44px tap target on touch
+      md: 'h-10 px-4 text-sm gap-2 pointer-coarse:min-h-11 pointer-coarse:min-w-11',
       lg: 'h-12 px-6 text-base gap-2',
     };
 
@@ -48,6 +48,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         className={clsx(baseStyles, variants[variant], sizes[size], className)}
         disabled={disabled || isLoading}
         {...props}
+        aria-label={props['aria-label'] ?? (typeof children === 'string' ? children : undefined)}
       >
         {isLoading ? (
           <Loader2 className="h-4 w-4 animate-spin" />

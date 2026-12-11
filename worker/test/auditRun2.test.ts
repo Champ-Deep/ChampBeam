@@ -51,8 +51,9 @@ it("a current member edits their page on the org domain; once removed or made a 
   expect((await put()).status).toBe(403);
 
   await setMember(s.org, s.rep.userId, "role = 'member', status = 'revoked'");
-  expect((await patch()).status).toBe(403);
-  expect((await put()).status).toBe(403);
+  // Refused either way: 404 once the org's rows leave a former member's workspace, 403 from the domain rule.
+  expect([403, 404]).toContain((await patch()).status);
+  expect([403, 404]).toContain((await put()).status);
   // A file on the org domain is held to the same rule.
   const f = await seedFile(s.rep.userId, { domain_id: s.domainId });
   expect((await api(`/api/v1/files/${f.id}/access`, { method: "PUT", json: { max_views: 3 }, headers: s.rep.headers })).status).toBe(403);

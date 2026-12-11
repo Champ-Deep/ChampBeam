@@ -19,7 +19,7 @@ Usage (from the repo root, with the backend's Python deps installed):
     # then, for each file in order:
     npx wrangler d1 execute champbeam --remote --file d1-export/0001.sql
 
-Railway rotates its proxy credentials — re-read DATABASE_URL right before the
+Railway rotates its proxy credentials, re-read DATABASE_URL right before the
 final export, and take it while writes are paused (or immediately before the
 DNS flip) so nothing lands in Postgres after the snapshot.
 """
@@ -35,8 +35,6 @@ import uuid
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
-
-import asyncpg
 
 SCHEMA_SQL = Path(__file__).resolve().parent.parent / "migrations" / "0001_init.sql"
 
@@ -122,6 +120,8 @@ def to_sql_literal(value) -> str:
 
 
 async def export(dsn: str, out_dir: Path) -> None:
+    import asyncpg  # lazy: railway_resync.py imports this module for its helpers and needs no Postgres driver
+
     targets = d1_columns()
     conn = await asyncpg.connect(dsn)
     # Decode json/jsonb into Python objects so they are re-serialized compactly.

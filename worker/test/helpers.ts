@@ -128,6 +128,13 @@ export async function orgSession(opts: { role?: string; clerkOrgId?: string; ema
   return { sub, clerkOrgId, orgId, headers, userId: user.id as string | null, meStatus: 200 };
 }
 
+/** An admin of the operator org (slug champions-group): the only org whose admins may write the global assistant row. */
+export async function operatorAdmin() {
+  const s = await orgSession({ role: "admin", clerkOrgId: "org_operator_assist" });
+  await env.DB.prepare("UPDATE organizations SET slug = 'champions-group' WHERE clerk_org_id = 'org_operator_assist' AND slug != 'champions-group'").run();
+  return s;
+}
+
 /**
  * A Better Auth session for `userId`, written straight to the `session` table, and the headers a
  * browser on the app origin sends with it: the signed session cookie plus a trusted Origin (R6).

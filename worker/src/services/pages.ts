@@ -54,7 +54,7 @@ export type FileVersion = typeof fileVersions.$inferSelect;
 // Slugs
 // ---------------------------------------------------------------------------
 
-/** 3–60 chars, lowercase alphanumerics and hyphens, no leading/trailing hyphen. */
+/** 3 to 60 chars, lowercase alphanumerics and hyphens, no leading/trailing hyphen. */
 export const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,58}[a-z0-9])$/;
 
 /**
@@ -64,6 +64,8 @@ export const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,58}[a-z0-9])$/;
 export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   "api", "f", "p", "r", "s", "rooms", "health", "docs", "redoc", "openapi.json",
   "static", "assets", "admin", "login", "logout", "sign-in", "sign-up",
+  "forgot-password", "reset-password", "welcome", "presets", "performance",
+  "campaigns", "vault", "library", "team", "dashboard",
   "unlock", "unlock-code", "page-events", "_beam", "beam", "www", "null",
   "undefined", "files", "links", "pages", "settings", "analytics", "org", "domains",
   "projects", "champvault", "favicon", "robots", "sitemap", "index", "new", "edit",
@@ -77,7 +79,7 @@ export function validateSlug(raw: string | null | undefined): string {
   if (!SLUG_RE.test(slug)) {
     httpError(
       400,
-      "Slug must be 3–60 characters of lowercase letters, numbers and hyphens, and cannot start or end with a hyphen.",
+      "Slug must be 3 to 60 characters of lowercase letters, numbers and hyphens, and cannot start or end with a hyphen.",
     );
   }
   if (RESERVED_SLUGS.has(slug)) httpError(400, `'${slug}' is reserved.`);

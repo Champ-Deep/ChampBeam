@@ -4,6 +4,8 @@ import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   BarChart, Bar,
 } from 'recharts';
+import { LoadFailed } from '../components/LoadFailed';
+import { isLoadFailure } from '../lib/loadError';
 import { Card, CardHeader, CardTitle, Button, LoadingSpinner, EmptyState } from '../components/ui';
 import { DateRangePicker } from '../components/ui/DateRangePicker';
 import { utmApi } from '../api/utm';
@@ -18,10 +20,16 @@ export function CampaignComparisonPage() {
   const [dateRange, setDateRange] = useState<DateRangeOpts>({ days: 90 });
   const [loading, setLoading] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
+  const [listError, setListError] = useState<unknown>(null);
+  const [compareError, setCompareError] = useState<unknown>(null);
 
-  useEffect(() => {
-    utmApi.getCampaigns({ days: 365 }).then(setAllCampaigns).catch(() => {}).finally(() => setInitialLoading(false));
+  const loadCampaigns = useCallback(() => {
+    setInitialLoading(true);
+    setListError(null);
+    utmApi.getCampaigns({ days: 365 }).then(setAllCampaigns).catch(setListError).finally(() => setInitialLoading(false));
   }, []);
+
+  useEffect(() => { loadCampaigns(); }, [loadCampaigns]);
 
   const toggleCampaign = (name: string) => {
     setSelected((prev) =>
@@ -37,16 +45,21 @@ export function CampaignComparisonPage() {
     if (selected.length < 2) return;
     try {
       setLoading(true);
+      setCompareError(null);
       const result = await utmApi.compareCampaigns(selected, dateRange);
       setComparison(result.campaigns);
-    } catch {
-      // graceful
+    } catch (err) {
+      setComparison(null);
+      setCompareError(err);
     } finally {
       setLoading(false);
     }
   }, [selected, dateRange]);
 
   if (initialLoading) return <div className="max-w-6xl mx-auto py-8 px-4"><LoadingSpinner /></div>;
+  if (isLoadFailure(listError)) {
+    return <div className="max-w-6xl mx-auto py-8 px-4"><LoadFailed error={listError} onRetry={loadCampaigns} what="your campaigns" /></div>;
+  }
 
   // Build merged timeline data for comparison chart
   // One row per date: the label plus one numeric series per campaign.
@@ -102,6 +115,10 @@ export function CampaignComparisonPage() {
           {loading ? 'Comparing...' : 'Compare Selected'}
         </Button>
       </Card>
+
+      {isLoadFailure(compareError) && (
+        <LoadFailed error={compareError} onRetry={() => void loadComparison()} what="the comparison" />
+      )}
 
       {comparison && comparison.length > 0 && (
         <>

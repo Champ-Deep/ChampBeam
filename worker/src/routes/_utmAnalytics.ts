@@ -1,5 +1,5 @@
 /**
- * /api/v1/utm/analytics/* — the analytics half of backend/app/api/v1/utm.py,
+ * /api/v1/utm/analytics/*: the analytics half of backend/app/api/v1/utm.py,
  * registered on the utm router by registerAnalytics().
  *
  * SQL translation notes (Postgres -> SQLite/D1):
@@ -18,7 +18,8 @@ import { requireAuth } from "../auth/security";
 import { httpError } from "../lib/errors";
 import { isoUtc, parseIso } from "../lib/time";
 import { parseQuery, qStr } from "../lib/validate";
-import { toCsvRow } from "../services/utm";
+import { assertDomainEditable, shareOrgUuid } from "../services/domains";
+import { toCsvRow, visitorKey } from "../services/utm";
 import {
   buildRedirectUrl,
   clickRate,
@@ -32,6 +33,7 @@ import {
   REAL_CLICK,
 } from "./_utmHelpers";
 import { resolveDateRange } from "./_utmHelpers";
+import { orgVisibleSql, type ScopeUser } from "../lib/orgScope";
 
 type Row = Record<string, unknown>;
 type Param = string | number | null;
@@ -72,6 +74,13 @@ class Where {
   }
 }
 
+/** "The caller's rows" for link_clicks / file_assets: owned, and visible in the current workspace (lib/orgScope). */
+function own(user: ScopeUser, alias = ""): [string, ...Param[]] {
+  const p = alias ? `${alias}.` : "";
+  const [org, ...orgParams] = orgVisibleSql(user, `${p}organization_id`);
+  return [`${p}user_id = ? AND ${org}`, user.userId, ...orgParams];
+}
+
 const linkJson = (c: Ctx, hosts: Map<string, string>) => (l: Row) => ({
   link_id: l.id as string,
   original_url: l.original_url as string,
@@ -79,6 +88,27 @@ const linkJson = (c: Ctx, hosts: Map<string, string>) => (l: Row) => ({
   redirect_url: buildRedirectUrl(c, l.short_code as string | null, hosts.get(l.domain_id as string)),
   short_code: (l.short_code as string | null) ?? null,
 });
+
+const linkRow = (c: Ctx, hosts: Map<string, string>) => {
+  const base = linkJson(c, hosts);
+  return (l: Row) => ({
+    ...base(l),
+    // Only named links carry the field, so rows of existing callers keep their shape.
+    ...(l.alias ? { alias: l.alias as string } : {}),
+    anchor_text: l.anchor_text ?? null,
+    utm_source: l.utm_source ?? null,
+    utm_medium: l.utm_medium ?? null,
+    utm_campaign: l.utm_campaign ?? null,
+    utm_content: l.utm_content ?? null,
+    utm_term: l.utm_term ?? null,
+    project_name: l.project_name ?? null,
+    project_id: l.project_id ?? null,
+    click_count: num(l.click_count),
+    unique_clicks: num(l.unique_clicks),
+    first_clicked_at: isoUtc(l.first_clicked_at as string | null),
+    created_at: isoUtc(l.created_at as string | null),
+  });
+};
 
 function geoRows(level: string, rows: Row[]) {
   if (level === "region") {
@@ -128,7 +158,7 @@ const CE_JOIN_LC = "click_events ce JOIN link_clicks lc ON ce.link_id = lc.id";
 
 // Obvious consumer ISPs / clouds / hosting to drop from the free "asn" fallback,
 // where we only have the network owner (not a real business-vs-isp classifier).
-// With a firmographic provider this is unnecessary — company_type does the job.
+// With a firmographic provider this is unnecessary: company_type does the job.
 const NETWORK_NOISE = [
   "comcast", "verizon", "at&t", "att ", "spectrum", "charter", "cox ", "centurylink",
   "t-mobile", "sprint", "vodafone", "telstra", "orange", "telefonica", "deutsche telekom",
@@ -150,9 +180,12 @@ function intentTemperature(recencyDays: number, opens: number): "hot" | "warm" |
 }
 const TEMP_RANK = { hot: 0, warm: 1, cool: 2 } as const;
 
-/** "Caller owns this event" — the event's link or file belongs to the user. */
-const OWNED_EVENT = `(ce.link_id IN (SELECT id FROM link_clicks WHERE user_id = ?)
-  OR ce.file_id IN (SELECT id FROM file_assets WHERE user_id = ?))`;
+/** "Caller owns this event": the event's link or file belongs to the user. */
+function ownedEvent(user: ScopeUser): [string, Param[]] {
+  const [cond, ...p] = own(user);
+  return [`(ce.link_id IN (SELECT id FROM link_clicks WHERE ${cond})
+  OR ce.file_id IN (SELECT id FROM file_assets WHERE ${cond}))`, [...p, ...p]];
+}
 
 export function registerAnalytics(router: Hono<AppEnv>): void {
   // ==========================================================================
@@ -162,7 +195,7 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
   router.get("/analytics/overview", async (c) => {
     const user = await requireAuth(c);
     const q = parseQuery(c, z.object({ project_id: qStr() }));
-    const w = new Where().add("user_id = ?", user.userId);
+    const w = new Where().add(...own(user));
     if (q.project_id) w.add("project_id IS ?", normUuid(q.project_id));
 
     const agg = await first<Row>(
@@ -212,7 +245,7 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
     }
     const [start, end] = resolveDateRange(q.days, q.start_date, q.end_date);
     const w = new Where()
-      .add("user_id = ?", user.userId)
+      .add(...own(user))
       .add("created_at >= ?", start)
       .add("created_at <= ?", end)
       .add(`${column} IS NOT NULL`);
@@ -242,7 +275,7 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
     const user = await requireAuth(c);
     const q = parseQuery(c, z.object({ project_name: qStr(), project_id: qStr(), ...rangeQuery(30) }));
     const [start, end] = resolveDateRange(q.days, q.start_date, q.end_date);
-    const w = new Where().add("user_id = ?", user.userId).add("created_at >= ?", start).add("created_at <= ?", end);
+    const w = new Where().add(...own(user)).add("created_at >= ?", start).add("created_at <= ?", end);
     if (q.project_id) w.add("project_id IS ?", normUuid(q.project_id));
     else if (q.project_name) w.add("project_name = ?", q.project_name);
 
@@ -252,31 +285,22 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
       w.params,
     );
     const hosts = await domainHosts(c, links.map((l) => l.domain_id as string | null));
-    const base = linkJson(c, hosts);
-    return c.json(
-      links.map((l) => ({
-        ...base(l),
-        anchor_text: l.anchor_text ?? null,
-        utm_source: l.utm_source ?? null,
-        utm_medium: l.utm_medium ?? null,
-        utm_campaign: l.utm_campaign ?? null,
-        utm_content: l.utm_content ?? null,
-        utm_term: l.utm_term ?? null,
-        project_name: l.project_name ?? null,
-        project_id: l.project_id ?? null,
-        click_count: num(l.click_count),
-        unique_clicks: num(l.unique_clicks),
-        first_clicked_at: isoUtc(l.first_clicked_at as string | null),
-        created_at: isoUtc(l.created_at as string | null),
-      })),
-    );
+    return c.json(links.map(linkRow(c, hosts)));
+  });
+
+  /** One link with the same fields as a row of /analytics/links, whatever its age. */
+  router.get("/analytics/links/:link_id", async (c) => {
+    const user = await requireAuth(c);
+    const link = await getUserLink(c, c.req.param("link_id")!, user);
+    const hosts = await domainHosts(c, [link.domain_id as string | null]);
+    return c.json(linkRow(c, hosts)(link as Row));
   });
 
   router.get("/analytics/performance", async (c) => {
     const user = await requireAuth(c);
     const q = parseQuery(c, z.object({ project_name: qStr(), project_id: qStr(), ...rangeQuery(30) }));
     const [start, end] = resolveDateRange(q.days, q.start_date, q.end_date);
-    const w = new Where().add("user_id = ?", user.userId).add("created_at >= ?", start).add("created_at <= ?", end);
+    const w = new Where().add(...own(user)).add("created_at >= ?", start).add("created_at <= ?", end);
     if (q.project_id) w.add("project_id IS ?", normUuid(q.project_id));
     else if (q.project_name) w.add("project_name = ?", q.project_name);
 
@@ -307,7 +331,8 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
   async function linkScope(c: Ctx) {
     const user = await requireAuth(c);
     const q = parseQuery(c, z.object({ level: qDef("country"), ...rangeQuery(30) }));
-    const link = await getUserLink(c, c.req.param("link_id")!, user.userId);
+    const link = await getUserLink(c, c.req.param("link_id")!, user);
+    await assertDomainEditable(c.var.db, user, link.domain_id as string | null);
     const [start, end] = resolveDateRange(q.days, q.start_date, q.end_date);
     const w = new Where()
       .add("ce.link_id = ?", link.id as string)
@@ -326,6 +351,7 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
     return c.json(
       rows.map((e) => ({
         id: e.id,
+        visitor_key: visitorKey(e.visitor_id, e.ip_address),
         ip_address: e.ip_address ?? null,
         device_type: e.device_type ?? null,
         browser: e.browser ?? null,
@@ -338,6 +364,10 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
         is_vpn: !!e.is_vpn,
         asn_org: e.asn_org ?? null,
         clicked_at: isoUtc(e.clicked_at as string),
+        // Stored by background enrichment. Owner-only, same audience as ip_address.
+        company_name: e.company_name ?? null,
+        company_domain: e.company_domain ?? null,
+        company_type: e.company_type ?? null,
       })),
     );
   });
@@ -367,7 +397,7 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
   });
 
   // ==========================================================================
-  // Company intent (reverse-IP) — which companies open the caller's content
+  // Company intent (reverse-IP): which companies open the caller's content
   // ==========================================================================
 
   router.get("/analytics/company-intent", async (c) => {
@@ -384,11 +414,11 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
               ce.city, ce.country, ce.clicked_at,
               lc.anchor_text AS l_anchor, lc.original_url AS l_url, lc.short_code AS l_code, fa.filename AS f_name
        FROM click_events ce
-       LEFT JOIN link_clicks lc ON ce.link_id = lc.id AND lc.user_id = ?
-       LEFT JOIN file_assets fa ON ce.file_id = fa.id AND fa.user_id = ?
+       LEFT JOIN link_clicks lc ON ce.link_id = lc.id AND ${own(user, "lc")[0]}
+       LEFT JOIN file_assets fa ON ce.file_id = fa.id AND ${own(user, "fa")[0]}
        WHERE (lc.id IS NOT NULL OR fa.id IS NOT NULL) AND ce.clicked_at >= ?
-         AND ${REAL_CLICK}`,
-      [user.userId, user.userId, cutoff],
+         AND ${REAL_CLICK} AND ce.is_scanner = 0`,
+      [...own(user, "lc").slice(1), ...own(user, "fa").slice(1), cutoff] as Param[],
     );
 
     interface Entry {
@@ -463,15 +493,16 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
   });
 
   // ==========================================================================
-  // Opens geo map — where the caller's links & files are being opened
+  // Opens geo map: where the caller's links & files are being opened
   // ==========================================================================
 
   router.get("/analytics/geo", async (c) => {
     const user = await requireAuth(c);
     const q = parseQuery(c, z.object({ days: qInt(30, { ge: 1, le: 365 }), limit: qInt(100, { ge: 1, le: 500 }) }));
     const cutoff = new Date(Date.now() - q.days * 86_400_000).toISOString();
-    const base = `${OWNED_EVENT} AND ce.clicked_at >= ?`;
-    const params: Param[] = [user.userId, user.userId, cutoff];
+    const [owned, ownedParams] = ownedEvent(user);
+    const base = `${owned} AND ce.clicked_at >= ?`;
+    const params: Param[] = [...ownedParams, cutoff];
 
     const [total, countries, cities, byDay] = await Promise.all([
       first<Row>(c, `SELECT COUNT(ce.id) AS n FROM click_events ce WHERE ${base}`, params),
@@ -520,7 +551,7 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
     const q = parseQuery(c, z.object({ project_id: qStr(), ...rangeQuery(90) }));
     const [start, end] = resolveDateRange(q.days, q.start_date, q.end_date);
     const w = new Where()
-      .add("user_id = ?", user.userId)
+      .add(...own(user))
       .add("created_at >= ?", start)
       .add("created_at <= ?", end)
       .add("utm_campaign IS NOT NULL")
@@ -565,11 +596,11 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
         c,
         `SELECT COUNT(id) AS total_links, COALESCE(SUM(click_count), 0) AS total_clicks,
                 COALESCE(SUM(unique_clicks), 0) AS unique_clicks
-         FROM link_clicks WHERE user_id = ? AND utm_campaign = ? AND created_at >= ? AND created_at <= ?`,
-        [user.userId, name, start, end],
+         FROM link_clicks WHERE ${own(user)[0]} AND utm_campaign = ? AND created_at >= ? AND created_at <= ?`,
+        [...own(user).slice(1), name, start, end] as Param[],
       );
       const w = new Where()
-        .add("lc.user_id = ?", user.userId)
+        .add(...own(user, "lc"))
         .add("lc.utm_campaign = ?", name)
         .add("ce.clicked_at >= ?", start)
         .add("ce.clicked_at <= ?", end);
@@ -606,7 +637,7 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
     const name = c.req.param("campaign_name");
     const [start, end] = resolveDateRange(q.days, q.start_date, q.end_date);
     const w = new Where()
-      .add("user_id = ?", user.userId)
+      .add(...own(user))
       .add("utm_campaign = ?", name)
       .add("created_at >= ?", start)
       .add("created_at <= ?", end);
@@ -640,9 +671,9 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
   });
 
   /** Click events of the caller's links in campaign `:campaign_name`, in range. */
-  function campaignEvents(c: Ctx, userId: string, start: string, end: string): Where {
+  function campaignEvents(c: Ctx, user: ScopeUser, start: string, end: string): Where {
     return new Where()
-      .add("lc.user_id = ?", userId)
+      .add(...own(user, "lc"))
       .add("lc.utm_campaign = ?", c.req.param("campaign_name") ?? "")
       .add("ce.clicked_at >= ?", start)
       .add("ce.clicked_at <= ?", end);
@@ -652,14 +683,14 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
     const user = await requireAuth(c);
     const q = parseQuery(c, z.object({ level: qDef("country"), ...rangeQuery(90) }));
     const [start, end] = resolveDateRange(q.days, q.start_date, q.end_date);
-    return c.json(await geoBreakdown(c, q.level, campaignEvents(c, user.userId, start, end)));
+    return c.json(await geoBreakdown(c, q.level, campaignEvents(c, user, start, end)));
   });
 
   router.get("/analytics/campaigns/:campaign_name/devices", async (c) => {
     const user = await requireAuth(c);
     const q = parseQuery(c, z.object(rangeQuery(90)));
     const [start, end] = resolveDateRange(q.days, q.start_date, q.end_date);
-    const w = campaignEvents(c, user.userId, start, end);
+    const w = campaignEvents(c, user, start, end);
     const [devices, browsers, os] = await Promise.all([
       countBy(c, "ce.device_type", w, CE_JOIN_LC),
       countBy(c, "ce.browser", w, CE_JOIN_LC, 10),
@@ -678,9 +709,9 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
     const [start, end] = resolveDateRange(q.days, q.start_date, q.end_date);
     const links = await all(
       c,
-      `SELECT * FROM link_clicks WHERE user_id = ? AND utm_campaign = ? AND created_at >= ? AND created_at <= ?
+      `SELECT * FROM link_clicks WHERE ${own(user)[0]} AND utm_campaign = ? AND created_at >= ? AND created_at <= ?
        ORDER BY click_count DESC LIMIT 100`,
-      [user.userId, c.req.param("campaign_name"), start, end],
+      [...own(user).slice(1), c.req.param("campaign_name"), start, end] as Param[],
     );
     const hosts = await domainHosts(c, links.map((l) => l.domain_id as string | null));
     const base = linkJson(c, hosts);
@@ -700,7 +731,7 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
     const user = await requireAuth(c);
     const q = parseQuery(c, z.object(rangeQuery(90)));
     const [start, end] = resolveDateRange(q.days, q.start_date, q.end_date);
-    const w = campaignEvents(c, user.userId, start, end);
+    const w = campaignEvents(c, user, start, end);
     const bucket = truncDay("ce.clicked_at");
     const rows = await all(
       c,
@@ -725,7 +756,7 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
       z.object({ level: qDef("country"), project_id: qStr(), campaign: qStr(), ...rangeQuery(30) }),
     );
     const [start, end] = resolveDateRange(q.days, q.start_date, q.end_date);
-    const w = new Where().add("lc.user_id = ?", user.userId).add("ce.clicked_at >= ?", start).add("ce.clicked_at <= ?", end);
+    const w = new Where().add(...own(user, "lc")).add("ce.clicked_at >= ?", start).add("ce.clicked_at <= ?", end);
     if (q.project_id) w.add("lc.project_id IS ?", normUuid(q.project_id));
     if (q.campaign) w.add("lc.utm_campaign = ?", q.campaign);
     return c.json(await geoBreakdown(c, q.level, w, 50));
@@ -739,15 +770,17 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
     const user = await requireAuth(c);
     const q = parseQuery(c, z.object({ project_id: qStr(), campaign: qStr(), ...rangeQuery(30) }));
     const [start, end] = resolveDateRange(q.days, q.start_date, q.end_date);
-    const w = new Where().add("lc.user_id = ?", user.userId).add("ce.clicked_at >= ?", start).add("ce.clicked_at <= ?", end);
+    const w = new Where().add(...own(user, "lc")).add("ce.clicked_at >= ?", start).add("ce.clicked_at <= ?", end);
     if (q.project_id) w.add("lc.project_id IS ?", normUuid(q.project_id));
     if (q.campaign) w.add("lc.utm_campaign = ?", q.campaign);
+    // Raw visitor IPs on an org domain leave only through a current member who can share there.
+    w.add("(lc.domain_id IS NULL OR NOT EXISTS (SELECT 1 FROM domains d WHERE d.id = lc.domain_id AND d.organization_id IS NOT NULL AND d.organization_id IS NOT ?))", shareOrgUuid(user));
 
     const rows = await all(
       c,
       `SELECT ce.clicked_at, lc.original_url, lc.short_code, lc.utm_source, lc.utm_medium, lc.utm_campaign,
               lc.utm_content, lc.utm_term, ce.ip_address, ce.country, ce.region, ce.city, ce.device_type,
-              ce.browser, ce.os, ce.referrer, ce.is_vpn, ce.asn_org
+              ce.browser, ce.os, ce.referrer, ce.is_vpn, ce.asn_org, ce.company_name, ce.company_domain
        FROM ${CE_JOIN_LC} WHERE ${w.sql} ORDER BY ce.clicked_at DESC LIMIT 10000`,
       w.params,
     );
@@ -756,6 +789,7 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
       "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term",
       "ip_address", "country", "region", "city",
       "device_type", "browser", "os", "referrer", "is_vpn", "asn_org",
+      "company_name", "company_domain",
     ]);
     const s = (v: unknown) => (v == null ? null : String(v));
     for (const r of rows) {
@@ -767,6 +801,8 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
         s(r.device_type), s(r.browser), s(r.os), s(r.referrer),
         r.is_vpn ? "true" : "false",
         s(r.asn_org) || "",
+        s(r.company_name) || "",
+        s(r.company_domain) || "",
       ]);
     }
     return csvResponse(out, "click_events.csv");
@@ -781,9 +817,9 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
       `SELECT utm_campaign, COUNT(id) AS total_links, COALESCE(SUM(click_count), 0) AS total_clicks,
               COALESCE(SUM(unique_clicks), 0) AS unique_clicks, MIN(created_at) AS first_created,
               MAX(last_clicked_at) AS last_clicked
-       FROM link_clicks WHERE user_id = ? AND created_at >= ? AND created_at <= ? AND utm_campaign IS NOT NULL
+       FROM link_clicks WHERE ${own(user)[0]} AND created_at >= ? AND created_at <= ? AND utm_campaign IS NOT NULL
        GROUP BY utm_campaign ORDER BY SUM(click_count) DESC`,
-      [user.userId, start, end],
+      [...own(user).slice(1), start, end] as Param[],
     );
     let out = toCsvRow(["campaign", "total_links", "total_clicks", "unique_clicks", "click_rate", "first_created", "last_clicked"]);
     for (const r of rows) {
@@ -806,7 +842,7 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
     const user = await requireAuth(c);
     const q = parseQuery(c, z.object({ project_id: qStr(), ...rangeQuery(30) }));
     const [start, end] = resolveDateRange(q.days, q.start_date, q.end_date);
-    const w = new Where().add("user_id = ?", user.userId).add("created_at >= ?", start).add("created_at <= ?", end);
+    const w = new Where().add(...own(user)).add("created_at >= ?", start).add("created_at <= ?", end);
     if (q.project_id) w.add("project_id IS ?", normUuid(q.project_id));
     const rows = await all(c, `SELECT * FROM link_clicks WHERE ${w.sql} ORDER BY click_count DESC LIMIT 10000`, w.params);
     let out = toCsvRow([
@@ -848,14 +884,15 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
     const rows = await all(
       c,
       `SELECT ce.id, ce.clicked_at, ce.country, ce.region, ce.device_type, ce.browser, ce.link_id, ce.file_id,
+              ce.ip_address, ce.company_name,
               lc.original_url, lc.short_code AS link_short_code, lc.utm_campaign, lc.utm_source,
               fa.filename, fa.short_code AS file_short_code
        FROM click_events ce
        LEFT JOIN link_clicks lc ON ce.link_id = lc.id
        LEFT JOIN file_assets fa ON ce.file_id = fa.id
-       WHERE (lc.user_id = ? OR fa.user_id = ?) AND ce.clicked_at > ?
+       WHERE ((${own(user, "lc")[0]}) OR (${own(user, "fa")[0]})) AND ce.clicked_at > ?
        ORDER BY ce.clicked_at DESC LIMIT 50`,
-      [user.userId, user.userId, since],
+      [...own(user, "lc").slice(1), ...own(user, "fa").slice(1), since] as Param[],
     );
     return c.json(
       rows.map((r) => ({
@@ -866,6 +903,8 @@ export function registerAnalytics(router: Hono<AppEnv>): void {
         region: r.region ?? null,
         device_type: r.device_type ?? null,
         browser: r.browser ?? null,
+        ip_address: r.ip_address ?? null,
+        company_name: r.company_name ?? null,
         // Link fields (null for file opens)
         original_url: r.original_url ?? null,
         utm_campaign: r.utm_campaign ?? null,

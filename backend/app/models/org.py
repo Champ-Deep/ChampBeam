@@ -17,11 +17,13 @@ from datetime import datetime
 from uuid import uuid4
 
 from sqlalchemy import (
+    Boolean,
     Column,
     DateTime,
     ForeignKey,
     String,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
@@ -32,7 +34,7 @@ from app.db.postgres import Base
 # Role tiers. Super admin (any role ending in "admin") sees the whole org; a
 # leader sees only the reps assigned to them (OrganizationMembership.leader_user_id);
 # a member (rep / account manager) sees only their own activity. The external
-# leads/prospects a rep sends to are not app users — they're the open/click layer.
+# leads/prospects a rep sends to are not app users, they're the open/click layer.
 ROLE_ADMIN = "admin"
 ROLE_SUPER_ADMIN = "super_admin"
 ROLE_LEADER = "leader"
@@ -96,11 +98,14 @@ class OrganizationMembership(Base):
         index=True,
     )
 
+    is_reviewer = Column(Boolean, nullable=False, default=False, server_default=false())
+    deactivated_at = Column(DateTime, nullable=True)
+
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     organization = relationship("Organization", back_populates="memberships")
-    # Two FK paths to users (user_id, leader_user_id) — disambiguate the member.
+    # Two FK paths to users (user_id, leader_user_id), disambiguate the member.
     user = relationship("User", foreign_keys=[user_id], backref="org_memberships")
 
     @property

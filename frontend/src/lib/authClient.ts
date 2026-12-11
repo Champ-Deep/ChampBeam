@@ -2,7 +2,11 @@ import { createAuthClient } from 'better-auth/react';
 import { organizationClient } from 'better-auth/client/plugins';
 
 // Same origin: the Worker serves /api/auth next to the SPA, and the session rides in an HttpOnly cookie.
-export const authClient = createAuthClient({ plugins: [organizationClient()] });
+export const authClient = createAuthClient({
+  plugins: [organizationClient()],
+  // A 429 from the auth rate limit (many tabs, or an office behind one IP) must not read as signed out and bounce to /sign-in.
+  fetchOptions: { timeout: 15_000, retry: { type: 'exponential', attempts: 3, baseDelay: 1_000, maxDelay: 4_000, shouldRetry: (r) => r?.status === 429 } },
+});
 
 // Google shows only when the build carries the public client id the Worker is configured with.
 export const googleSignInEnabled = Boolean((import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim());

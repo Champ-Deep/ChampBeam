@@ -71,7 +71,8 @@ button[aria-label="Open menu"], button[aria-label="Close menu"] { min-width: 44p
 .cb-totals dd { font-size:28px; font-weight:600; }
 /* A fieldset defaults to min-content width, which pushed wide tables past a 375px viewport. */
 .cb-workspace fieldset { min-width:0; }
-.cb-table-scroll { overflow-x:auto; margin:20px 0; }
+/* position:relative clips absolutely positioned cells (sr-only labels) to the scroller; without it they widen the page. */
+.cb-table-scroll { position:relative; overflow-x:auto; margin:20px 0; }
 .cb-table-scroll table { width:100%; border-collapse:collapse; text-align:left; }
 .cb-table-scroll th, .cb-table-scroll td { border-bottom:1px solid var(--cb-border); padding:12px; }
 .cb-table-scroll tbody th, .cb-table-scroll td:first-child { overflow-wrap:anywhere; }
@@ -97,3 +98,13 @@ button[aria-label="Open menu"], button[aria-label="Close menu"] { min-width: 44p
 .cb-workspace .cb-subnav a { display:inline-flex; align-items:center; min-height:38px; padding:0 14px; border-radius:9px; color:var(--cb-text-mid); font-size:14px; font-weight:500; }
 .cb-workspace .cb-subnav a:hover { color:var(--cb-ink); text-decoration:none; }
 .cb-workspace .cb-subnav a[aria-current=page] { background:var(--cb-surface); color:var(--cb-ink); box-shadow:0 1px 2px rgb(36 28 20 / 10%); }
+/* Touch: 44px targets everywhere a finger lands (WCAG 2.5.5). Zero-specificity so components keep their look on desktop. */
+@media(pointer:coarse) {
+  :where(button, [role=button], [role=tab], select, summary, .cb-subnav a, td > a) { min-height:44px; }
+  :where(button, [role=button], [role=tab]) { min-width:44px; }
+  :where(td > a) { display:inline-flex; align-items:center; }
+  :where(label:has(> input[type=checkbox], > input[type=radio])) { min-height:44px; }
+  .cb-workspace .cb-subnav a, .cb-workspace .beam-page-diagnostics summary { min-height:44px; }
+}
+/* Chart axis labels: recharts paints them with the axis stroke (#9ca3af, 2.5:1 on white); the muted ink token clears 4.5:1 in every theme. */
+.recharts-cartesian-axis-tick-value { fill:var(--cb-muted); }

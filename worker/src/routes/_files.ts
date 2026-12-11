@@ -4,14 +4,14 @@
  *
  *   MIME_KIND, KIND_CAP_BYTES, GUEST_KIND_CAP_BYTES, KIND_SERVE_MODE, classify()
  *   ensureStorage()                      (_ensure_storage)
- *   canonicalUuid(v)                     (Python UUID(v) — lenient, null if invalid)
+ *   canonicalUuid(v)                     (Python UUID(v): lenient, null if invalid)
  *   storageKey(userId, fileId, filename) (_storage_key)
  *   serveHost(db, settings, userId, domainId)   (_serve_host)
  *   buildServeUrl(host, shortCode, filename)    (_build_serve_url)
  *   allocateUniqueShortCode(db, domainId)       (_allocate_unique_short_code)
  *   fileResponse(db, settings, asset)           (_to_response)
  *   authorizeAsset(asset, user, ownerToken)     (_authorize_asset)
- *   getOwnedFile(c, fileId, userId)             (_get_owned_file)
+ *   getOwnedFile(c, fileId, user)             (_get_owned_file)
  *   deleteBlobQuiet(bucket, key)                (_delete_blob_quiet / _delete_storage_async)
  *   computeSha256Async(bucket, db, fileId, key) (_compute_sha256_async)
  *   dateRange(days, startDate, endDate)         (_file_date_range / pages._date_range)
@@ -35,10 +35,12 @@ import {
 } from "../db/schema";
 import type { Ctx, Settings } from "../env";
 import type { TokenData } from "../auth/security";
+import { orgVisible, type ScopeUser } from "../lib/orgScope";
 import { bytesToHex, sha256Hex, timingSafeEqual } from "../lib/crypto";
 import { httpError } from "../lib/errors";
 import { StorageError, blobStillReferenced, deleteObject, headObject } from "../lib/storage";
 import { isoUtc, parseIso } from "../lib/time";
+import { reachableShareHost } from "../lib/shareOriginLive";
 import { allocateFileShortCode, safeSlug, schemeFor } from "../services/content";
 import type { FileAsset } from "../services/assetLookup";
 
@@ -57,9 +59,14 @@ export const MIME_KIND: Record<string, string> = {
   "image/png": FILE_KIND_IMAGE,
   "image/jpeg": FILE_KIND_IMAGE,
   "image/webp": FILE_KIND_IMAGE,
+  "image/gif": FILE_KIND_IMAGE,
+  "image/avif": FILE_KIND_IMAGE,
+  // SVG can carry script; filesServe gives it a no-script sandbox policy, so it can show inline.
+  "image/svg+xml": FILE_KIND_IMAGE,
+  "video/quicktime": FILE_KIND_VIDEO,
 };
 
-// Per-kind upload caps (authed users). Single source of truth — the Files and
+// Per-kind upload caps (authed users). Single source of truth: the Files and
 // Generator upload UIs render their size hints from these same numbers. HTML
 // is roomier than PDF/image because one-pagers inline their assets.
 export const KIND_CAP_BYTES: Record<string, number> = {
@@ -127,34 +134,67 @@ function hostFromBaseUrl(settings: Settings): string {
   }
 }
 
+export interface ServeTarget {
+  host: string;
+  /** True when this host serves https://<host>/<slug> (org domain or a live share origin). */
+  rootSlug: boolean;
+}
+
+// The db handle is per request (app.ts), so this memo lives exactly one request: list routes stop asking once per row.
+const primaryHosts = new WeakMap<Db, Map<string, Promise<string | null>>>();
+function primaryHost(db: Db, userId: string): Promise<string | null> {
+  let byUser = primaryHosts.get(db);
+  if (!byUser) primaryHosts.set(db, (byUser = new Map()));
+  let hit = byUser.get(userId);
+  if (!hit) {
+    hit = db
+      .select({ hostname: domains.hostname })
+      .from(domains)
+      .where(and(eq(domains.userId, userId), eq(domains.isPrimary, true), eq(domains.status, DOMAIN_STATUS_ACTIVE), isNull(domains.organizationId)))
+      .get()
+      .then((r) => r?.hostname ?? null);
+    byUser.set(userId, hit);
+  }
+  return hit;
+}
+
 /**
  * Hostname for a file's serve URL: explicit domain_id -> user's primary active
- * domain -> platform default. Anonymous assets always use the platform host.
+ * domain -> a live share origin -> platform default. Anonymous assets always
+ * use the platform host (or the share origin once it is answering).
+ * rootSlug is true only where GET /<slug> is actually served.
  */
+export async function serveTarget(
+  db: Db,
+  settings: Settings,
+  userId: string | null | undefined,
+  domainId: string | null | undefined,
+): Promise<ServeTarget> {
+  if (userId) {
+    if (domainId) {
+      const d = await db
+        .select({ hostname: domains.hostname, organizationId: domains.organizationId })
+        .from(domains)
+        // asset.domain_id was authorized at write time; an org domain is not owned by the member.
+        .where(and(eq(domains.id, domainId), eq(domains.status, DOMAIN_STATUS_ACTIVE), or(eq(domains.userId, userId), isNotNull(domains.organizationId))))
+        .get();
+      if (d) return { host: d.hostname, rootSlug: d.organizationId != null };
+    }
+    const primary = await primaryHost(db, userId);
+    if (primary) return { host: primary, rootSlug: false };
+  }
+  const share = await reachableShareHost(settings);
+  if (share) return { host: share, rootSlug: true };
+  return { host: settings.resolvedPlatformRedirectHost || hostFromBaseUrl(settings), rootSlug: false };
+}
+
 export async function serveHost(
   db: Db,
   settings: Settings,
   userId: string | null | undefined,
   domainId: string | null | undefined,
 ): Promise<string> {
-  if (userId) {
-    if (domainId) {
-      const d = await db
-        .select({ hostname: domains.hostname })
-        .from(domains)
-        // asset.domain_id was authorized at write time; an org domain is not owned by the member.
-        .where(and(eq(domains.id, domainId), eq(domains.status, DOMAIN_STATUS_ACTIVE), or(eq(domains.userId, userId), isNotNull(domains.organizationId))))
-        .get();
-      if (d) return d.hostname;
-    }
-    const primary = await db
-      .select({ hostname: domains.hostname })
-      .from(domains)
-      .where(and(eq(domains.userId, userId), eq(domains.isPrimary, true), eq(domains.status, DOMAIN_STATUS_ACTIVE), isNull(domains.organizationId)))
-      .get();
-    if (primary) return primary.hostname;
-  }
-  return settings.resolvedShareHost || settings.resolvedPlatformRedirectHost || hostFromBaseUrl(settings);
+  return (await serveTarget(db, settings, userId, domainId)).host;
 }
 
 export function buildServeUrl(host: string, shortCode: string, filename: string): string {
@@ -187,20 +227,33 @@ export const hostedCond = or(
   and(isNull(fileAssets.shareIntent), eq(fileAssets.kind, FILE_KIND_HTML)),
 );
 
-/** https://<host>/<slug> for hosted shares (root-slug form); null when there is no root-slug address. */
-export function publicUrl(host: string, asset: Pick<FileAsset, "kind" | "shareIntent" | "slug">): string | null {
+/**
+ * Address the app should copy. Root slug only when `rootSlug` (that host serves
+ * it). Otherwise HTML uses /p/<slug>, which the platform always serves, and
+ * other hosted files use /f/<code>, which is the URL that already works.
+ * Null when the asset has no hosted address.
+ */
+export function publicUrl(
+  host: string,
+  asset: Pick<FileAsset, "kind" | "shareIntent" | "slug" | "shortCode" | "filename">,
+  rootSlug: boolean,
+): string | null {
   if (!asset.slug || (asset.shareIntent !== "host" && asset.kind !== FILE_KIND_HTML)) return null;
-  return `${schemeFor(host)}://${host}/${asset.slug}`;
+  const scheme = schemeFor(host);
+  if (rootSlug) return `${scheme}://${host}/${asset.slug}`;
+  if (asset.kind === FILE_KIND_HTML) return `${scheme}://${host}/p/${asset.slug}`;
+  return buildServeUrl(host, asset.shortCode, asset.filename);
 }
 
 export async function fileResponse(db: Db, settings: Settings, asset: FileAsset) {
-  const host = await serveHost(db, settings, asset.userId, asset.domainId);
+  const target = await serveTarget(db, settings, asset.userId, asset.domainId);
+  const host = target.host;
   const views = asset.viewCount ?? 0;
   return {
     intent: asset.shareIntent ?? null,
     output_kind: outputKind(asset),
     slug: asset.slug ?? null,
-    public_url: publicUrl(host, asset),
+    public_url: publicUrl(host, asset, target.rootSlug),
     id: asset.id,
     short_code: asset.shortCode,
     filename: asset.filename,
@@ -244,13 +297,13 @@ export async function getFileRow(db: Db, fileId: string): Promise<FileAsset | un
 }
 
 /** A non-deleted file owned by the user. 400 on a bad id, 404 otherwise. */
-export async function getOwnedFile(c: Ctx, fileId: string, userId: string): Promise<FileAsset> {
+export async function getOwnedFile(c: Ctx, fileId: string, user: ScopeUser): Promise<FileAsset> {
   const fid = canonicalUuid(fileId);
   if (!fid) httpError(400, "Invalid file_id.");
   const asset = await c.var.db
     .select()
     .from(fileAssets)
-    .where(and(eq(fileAssets.id, fid), eq(fileAssets.userId, userId), ne(fileAssets.status, FILE_STATUS_DELETED)))
+    .where(and(eq(fileAssets.id, fid), eq(fileAssets.userId, user.userId), orgVisible(user, fileAssets.organizationId), ne(fileAssets.status, FILE_STATUS_DELETED)))
     .get();
   if (!asset) httpError(404, "File not found.");
   return asset;
@@ -323,7 +376,7 @@ export function dateRange(days: number, startDate?: string | null, endDate?: str
 
 /**
  * Parse a JSON body (FastAPI 422 shapes via parseJson) and also return which
- * keys were actually sent — Pydantic's `model_fields_set`. With `optional`,
+ * keys were actually sent: Pydantic's `model_fields_set`. With `optional`,
  * an empty body yields null (`body: Optional[Model] = None`).
  */
 export async function parseBodyWithFields<S extends z.ZodType>(
@@ -377,3 +430,6 @@ export async function blobAvailability(c: Ctx, rawId: string, user: TokenData, h
     return c.json({ status: "storage_error" }, 503);
   }
 }
+
+/** List filter for the caller's own files and pages in the current workspace (lib/orgScope). */
+export const inActiveOrg = (user: ScopeUser) => orgVisible(user, fileAssets.organizationId);

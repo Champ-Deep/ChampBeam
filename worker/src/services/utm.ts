@@ -1,5 +1,5 @@
 /**
- * UTM service — port of backend/app/services/utm_service.py.
+ * UTM service: port of backend/app/services/utm_service.py.
  *
  * URL generation, bulk CSV processing, link recording, click/view recording
  * and background geo/company enrichment of click events.
@@ -39,6 +39,7 @@ import { background } from "../lib/background";
 import { randomString } from "../lib/crypto";
 import { cfGeo, clientIp as coreClientIp, type CfGeo } from "../lib/request";
 import { nowIso } from "../lib/time";
+import { classifyVisitor } from "./attribution";
 import { resolveCompany } from "./companyIntel";
 import { type GeoDeps, lookupIp } from "./geoip";
 import { type NotifyDeps, notifyOpen } from "./openWebhook";
@@ -400,8 +401,21 @@ export type LinkViewStatus = "ok" | "revoked" | "expired" | "maxed" | "gone";
  * The gate lives in the UPDATE's WHERE, so the view cap is race-safe:
  * click_count never exceeds max_views.
  */
-export async function consumeLinkView(db: Db, linkId: string, ipAddress: string | null): Promise<LinkViewStatus> {
+export async function consumeLinkView(db: Db, linkId: string, ipAddress: string | null, count = true): Promise<LinkViewStatus> {
   const now = nowIso();
+  if (!count) {
+    // Automated visit: check the same gates without counting or using up a view.
+    const l = await db
+      .select({ revokedAt: linkClicks.revokedAt, expiresAt: linkClicks.expiresAt, maxViews: linkClicks.maxViews, clickCount: linkClicks.clickCount })
+      .from(linkClicks)
+      .where(eq(linkClicks.id, linkId))
+      .get();
+    if (!l) return "gone";
+    if (l.revokedAt != null) return "revoked";
+    if (l.expiresAt != null && l.expiresAt <= now) return "expired";
+    if (l.maxViews != null && (l.clickCount ?? 0) >= l.maxViews) return "maxed";
+    return "ok";
+  }
   const isUnique = await isUniqueClick(db, linkId, ipAddress);
   const updated = await db
     .update(linkClicks)
@@ -418,7 +432,7 @@ export async function consumeLinkView(db: Db, linkId: string, ipAddress: string 
     .all();
   if (updated.length > 0) return "ok";
 
-  // Blocked — classify for the expired-page message.
+  // Blocked: classify for the expired-page message.
   const link = await db
     .select({ revokedAt: linkClicks.revokedAt, expiresAt: linkClicks.expiresAt })
     .from(linkClicks)
@@ -445,6 +459,9 @@ export async function insertClickEvent(
     userAgent: string | null;
     referrer: string | null;
     domainId?: string | null;
+    channel?: string | null;
+    visitorType?: string | null;
+    isScanner?: boolean;
   },
 ): Promise<string> {
   const ua = parseUserAgent(args.userAgent ?? "");
@@ -463,6 +480,9 @@ export async function insertClickEvent(
       browser: clip(ua.browser, 100),
       os: clip(ua.os, 100),
       isRevisit: false,
+      channel: args.channel ?? null,
+      visitorType: args.visitorType ?? null,
+      isScanner: !!args.isScanner,
       clickedAt: nowIso(),
     })
     .run();
@@ -486,10 +506,13 @@ export async function recordFileViewEvent(
     visitorId?: string | null;
     isRevisit?: boolean;
     fileUpdates?: Partial<typeof fileAssets.$inferInsert>;
+    /** False for an automated visit: the event is stored but the view counter does not move. */
+    countTowardViews?: boolean;
   },
 ): Promise<ClickEvent> {
   const ua = parseUserAgent(args.userAgent ?? "");
   const now = nowIso();
+  const counts = args.countTowardViews !== false;
   const event = {
     id: crypto.randomUUID(),
     linkId: null,
@@ -511,16 +534,24 @@ export async function recordFileViewEvent(
       .update(fileAssets)
       .set({
         ...(args.fileUpdates ?? {}),
-        viewCount: sql`COALESCE(${fileAssets.viewCount}, 0) + 1`,
-        lastViewedAt: now,
+        ...(counts ? { viewCount: sql`COALESCE(${fileAssets.viewCount}, 0) + 1`, lastViewedAt: now } : { id: file.id }),
       })
       .where(eq(fileAssets.id, file.id)),
   ]);
-  file.viewCount = (file.viewCount ?? 0) + 1;
-  file.lastViewedAt = now;
+  if (counts) {
+    file.viewCount = (file.viewCount ?? 0) + 1;
+    file.lastViewedAt = now;
+  }
   if (args.fileUpdates) Object.assign(file, args.fileUpdates);
   return inserted[0] as ClickEvent;
 }
+
+/**
+ * Stable per-visitor key for owner analytics: the cookie visitor id when the open set one
+ * (files, pages), else the IP (links set no cookie). Same rule as unique counts in assetAnalytics.
+ */
+export const visitorKey = (visitorId: unknown, ip: unknown): string | null =>
+  (typeof visitorId === "string" && visitorId) || (typeof ip === "string" && ip ? `ip:${ip}` : null);
 
 /** Most recent view of `fileId` by `visitorId` (for revisit detection), or null. */
 export async function lastFileViewAt(db: Db, fileId: string, visitorId: string): Promise<string | null> {
@@ -537,7 +568,7 @@ export async function lastFileViewAt(db: Db, fileId: string, visitorId: string):
 // ---------------------------------------------------------------------------
 /**
  * Resolve GeoIP + VPN/ASN + company intent, then update the click event. Geo and
- * company enrichment are independent — either can land on its own. Pass the
+ * company enrichment are independent: either can land on its own. Pass the
  * `cf` geo captured during the request (request.cf is gone by the time a
  * waitUntil task runs).
  */
@@ -583,7 +614,22 @@ async function storeEnrichment(
     });
   }
   // The event row is inserted (and awaited) before the response, so it is
-  // always visible here — no retry loop needed as in the Python.
+  // always visible here: no retry loop needed as in the Python.
+  // Re-classify now that VPN and company type are known (the insert only had the ASN).
+  const row = await deps.db
+    .select({ isScanner: clickEvents.isScanner, deviceType: clickEvents.deviceType })
+    .from(clickEvents)
+    .where(eq(clickEvents.id, eventId))
+    .get();
+  if (row) {
+    set.visitorType = classifyVisitor({
+      isScanner: row.isScanner,
+      deviceType: row.deviceType,
+      isVpn: !!(geo?.is_vpn ?? false),
+      asnOrg: geo?.asn_org ?? null,
+      companyType: company?.type ?? null,
+    });
+  }
   const res = await deps.db.update(clickEvents).set(set).where(eq(clickEvents.id, eventId)).returning({ id: clickEvents.id }).all();
   if (res.length === 0) console.warn(`resolveGeoForEvent: event ${eventId} not found, dropping geo enrichment`);
 }
@@ -617,7 +663,7 @@ export function captureVisit(c: Context, ip?: string | null): VisitContext {
  */
 export function scheduleGeoEnrichment(c: Ctx, eventId: string, visit: VisitContext = captureVisit(c)): void {
   if (!visit.ip) return;
-  const deps = { settings: c.var.settings, db: c.var.db, openWebhook: c.env.OPEN_WEBHOOK };
+  const deps = { settings: c.var.settings, db: c.var.db, openWebhook: c.env.OPEN_WEBHOOK, harbingerWebhook: c.env.HARBINGER_WEBHOOK };
   background(c, () => resolveGeoForEvent(deps, eventId, visit.ip, { cf: visit.cf }), "resolveGeoForEvent");
 }
 

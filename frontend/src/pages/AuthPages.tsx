@@ -1,7 +1,9 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { nextPath } from '../lib/selfServeRules';
 import { authClient, googleSignInEnabled, useAuth } from '../lib/authClient';
-import { Card } from '../components/ui/Card';
+import { LiveShareCard } from '../components/landing/LiveShareCard';
+import './auth-split.css';
 import { Input } from '../components/ui/Input';
 import { Button } from '../components/ui/Button';
 import { Logo } from '../components/ui/Logo';
@@ -29,33 +31,52 @@ function serverErrors(err: AuthError): Errors {
   }
 }
 
+// Split layout after the Sign In Split Screen on 21st.dev (id 19050, flexnative), rebuilt on ChampBeam tokens:
+// the form on cream, the product on ink. Below 960px the panel steps aside and the form takes the screen.
 function AuthShell({ title, lede, children, footer }: { title: string; lede: string; children: ReactNode; footer: ReactNode }) {
   const { isLoaded, isSignedIn } = useAuth();
-  if (isLoaded && isSignedIn) return <Navigate to="/" replace />;
+  const [params] = useSearchParams();
+  if (isLoaded && isSignedIn) return <Navigate to={nextPath(params)} replace />;
   return (
-    <main className="cb-auth flex min-h-screen flex-col items-center justify-center gap-6 p-4" style={{ background: 'var(--cb-bg)' }}>
-      <Card padding="lg" className="w-full max-w-[420px] rounded-2xl border-[var(--cb-border)] shadow-[0_1px_2px_rgb(36_28_20/4%),0_24px_48px_-24px_rgb(36_28_20/22%)]">
-        <Logo tone="light" size={32} />
-        <h1 className="mt-7 font-display text-[28px] font-bold leading-tight tracking-[-0.02em]" style={{ color: 'var(--cb-ink)' }}>{title}</h1>
-        <p className="mt-1.5 text-[15px]" style={{ color: 'var(--cb-text-mid)' }}>{lede}</p>
-        <div className="mt-7">{children}</div>
-        <p className="mt-7 border-t pt-5 text-center text-[14px]" style={{ color: 'var(--cb-text)', borderColor: 'var(--cb-divider)' }}>{footer}</p>
-      </Card>
-      <p className="text-center text-[12px]" style={{ color: 'var(--cb-muted)' }}>Files to download. Pages to view. Links to track.</p>
+    <main className="cb-auth auth-split">
+      <section className="auth-form-side" aria-labelledby="auth-title">
+        <Link to="/" className="auth-brand" aria-label="ChampBeam home"><Logo tone="light" size={32} /></Link>
+        <div className="auth-form-wrap">
+          <h1 id="auth-title">{title}</h1>
+          <p className="auth-lede">{lede}</p>
+          <div className="auth-form-body">{children}</div>
+          <p className="auth-footer">{footer}</p>
+        </div>
+        <p className="auth-fineprint">Files to download. Pages to view. Links to track.</p>
+      </section>
+      <aside className="auth-panel" aria-label="What ChampBeam does">
+        <div className="auth-panel-inner">
+          <p className="auth-panel-eyebrow">ChampBeam</p>
+          <p className="auth-panel-title">Share it.<br />See who opens it.</p>
+          <div className="auth-panel-card"><LiveShareCard /></div>
+          <ul className="auth-panel-points">
+            <li>Host PDFs, videos, images and whole web pages on one address</li>
+            <li>Opens counted for people, not mail scanners</li>
+            <li>Your workspace sees only its own shares</li>
+          </ul>
+        </div>
+      </aside>
     </main>
   );
 }
 
 function GoogleButton({ onError }: { onError: (msg: string) => void }) {
   const [busy, setBusy] = useState(false);
+  const [params] = useSearchParams();
   if (!googleSignInEnabled) return null;
   async function go() {
     setBusy(true);
-    const { error } = await authClient.signIn.social({ provider: 'google', callbackURL: '/', errorCallbackURL: '/sign-in?error=google' });
+    // Back to ?next (an invitation, say) after Google, the same place the password forms go.
+    const { error } = await authClient.signIn.social({ provider: 'google', callbackURL: nextPath(params), errorCallbackURL: '/sign-in?error=google' });
     if (error) { setBusy(false); onError('Google sign-in could not start. Try again.'); }
   }
   return <>
-    <Button type="button" variant="outline" size="lg" className="w-full gap-2.5" isLoading={busy} onClick={() => void go()}
+    <Button type="button" variant="outline" size="lg" className="w-full gap-2.5 rounded-[3px]! font-normal!" isLoading={busy} onClick={() => void go()}
       leftIcon={busy ? undefined : <img src="/google-g.svg" alt="" width={18} height={18} />}>
       {busy ? 'Opening Google…' : 'Continue with Google'}
     </Button>
@@ -70,7 +91,7 @@ function FormAlert({ text }: { text?: string }) {
 export function SignInPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(params.get('email') ?? '');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<Errors>(params.get('error') ? { form: 'Google sign-in did not finish. Try again.' } : {});
   const [busy, setBusy] = useState(false);
@@ -89,10 +110,10 @@ export function SignInPage() {
     setBusy(false);
     setRejected(error?.code === 'INVALID_EMAIL_OR_PASSWORD');
     if (error) setErrors(serverErrors(error));
-    else void navigate('/', { replace: true });
+    else void navigate(nextPath(params), { replace: true });
   }
 
-  return <AuthShell title="Sign in" lede="Welcome back. Sign in to your workspace." footer={<>No account? <Link to="/sign-up" className="font-semibold underline" style={{ color: 'var(--cb-accent)' }}>Create one</Link></>}>
+  return <AuthShell title="Sign in" lede="Welcome back. Sign in to your workspace." footer={<>No account? <Link to={`/sign-up${params.size ? `?${params.toString()}` : ''}`} className="font-semibold underline" style={{ color: 'var(--cb-accent)' }}>Create one</Link></>}>
     <FormAlert text={errors.form ?? (params.get('reset') ? 'Password updated. Sign in with your new password.' : undefined)} />
     {/* Same line for every rejected sign-in, so it never reveals which emails have an account. */}
     {rejected && <p role="status" className="mb-4 rounded-lg border px-3 py-2 text-[14px]" style={{ borderColor: 'var(--cb-accent)', color: 'var(--cb-ink)', background: 'var(--cb-bg)' }}>Had an account before November 2026? <Link to={forgot} className="font-semibold underline" style={{ color: 'var(--cb-accent)' }}>Set a new password</Link> and your files will be right where you left them.</p>}
@@ -100,7 +121,7 @@ export function SignInPage() {
     <form noValidate onSubmit={(e) => void submit(e)} className="space-y-4" aria-busy={busy}>
       <Input id="sign-in-email" label="Email" type="email" autoComplete="email" className="h-11 text-base!" value={email} onChange={(e) => setEmail(e.target.value)} error={errors.email} />
       <Input id="sign-in-password" label="Password" type="password" autoComplete="current-password" className="h-11 text-base!" value={password} onChange={(e) => setPassword(e.target.value)} error={errors.password} />
-      <Button type="submit" size="lg" className="w-full" isLoading={busy}>{busy ? 'Signing in…' : 'Sign in'}</Button>
+      <Button type="submit" size="lg" className="auth-submit w-full rounded-[3px]! font-normal!" isLoading={busy}>{busy ? 'Signing in…' : 'Sign in'}</Button>
       <p className="text-center text-[14px]"><Link to={forgot} className="underline" style={{ color: 'var(--cb-accent)' }}>Forgot password?</Link></p>
     </form>
   </AuthShell>;
@@ -108,8 +129,9 @@ export function SignInPage() {
 
 export function SignUpPage() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(params.get('email') ?? '');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<Errors>({});
   const [busy, setBusy] = useState(false);
@@ -126,17 +148,17 @@ export function SignUpPage() {
     const { error } = await authClient.signUp.email({ name: name.trim(), email: email.trim(), password });
     setBusy(false);
     if (error) setErrors(serverErrors(error));
-    else void navigate('/', { replace: true });
+    else void navigate(nextPath(params), { replace: true });
   }
 
-  return <AuthShell title="Create your account" lede="Share files, pages and links, and see who opens them." footer={<>Already have an account? <Link to="/sign-in" className="font-semibold underline" style={{ color: 'var(--cb-accent)' }}>Sign in</Link></>}>
+  return <AuthShell title="Create your account" lede="Share files, pages and links, and see who opens them." footer={<>Already have an account? <Link to={`/sign-in${params.size ? `?${params.toString()}` : ''}`} className="font-semibold underline" style={{ color: 'var(--cb-accent)' }}>Sign in</Link></>}>
     <FormAlert text={errors.form} />
     <GoogleButton onError={(form) => setErrors({ form })} />
     <form noValidate onSubmit={(e) => void submit(e)} className="space-y-4" aria-busy={busy}>
       <Input id="sign-up-name" label="Name" autoComplete="name" className="h-11 text-base!" value={name} onChange={(e) => setName(e.target.value)} error={errors.name} />
       <Input id="sign-up-email" label="Email" type="email" autoComplete="email" className="h-11 text-base!" value={email} onChange={(e) => setEmail(e.target.value)} error={errors.email} />
       <Input id="sign-up-password" label="Password" type="password" autoComplete="new-password" className="h-11 text-base!" value={password} onChange={(e) => setPassword(e.target.value)} error={errors.password} helperText="At least 8 characters." />
-      <Button type="submit" size="lg" className="w-full" isLoading={busy}>{busy ? 'Creating account…' : 'Create account'}</Button>
+      <Button type="submit" size="lg" className="auth-submit w-full rounded-[3px]! font-normal!" isLoading={busy}>{busy ? 'Creating account…' : 'Create account'}</Button>
     </form>
   </AuthShell>;
 }
@@ -167,7 +189,7 @@ export function ForgotPasswordPage() {
       ? <p role="status" className="text-[15px]" style={{ color: 'var(--cb-ink)' }}>If <span className="font-mono">{sentTo}</span> has an account, a link is on its way. It works for one hour. Check your junk folder too.</p>
       : <form noValidate onSubmit={(e) => void submit(e)} className="space-y-4" aria-busy={busy}>
           <Input id="forgot-email" label="Email" type="email" autoComplete="email" className="h-11 text-base!" value={email} onChange={(e) => setEmail(e.target.value)} error={errors.email} />
-          <Button type="submit" size="lg" className="w-full" isLoading={busy}>{busy ? 'Sending…' : 'Email me a link'}</Button>
+          <Button type="submit" size="lg" className="auth-submit w-full rounded-[3px]! font-normal!" isLoading={busy}>{busy ? 'Sending…' : 'Email me a link'}</Button>
         </form>}
   </AuthShell>;
 }
@@ -195,7 +217,7 @@ export function ResetPasswordPage() {
     {token && !params.get('error')
       ? <form noValidate onSubmit={(e) => void submit(e)} className="space-y-4" aria-busy={busy}>
           <Input id="reset-password" label="New password" type="password" autoComplete="new-password" className="h-11 text-base!" value={password} onChange={(e) => setPassword(e.target.value)} error={errors.password} />
-          <Button type="submit" size="lg" className="w-full" isLoading={busy}>{busy ? 'Saving…' : 'Save password'}</Button>
+          <Button type="submit" size="lg" className="auth-submit w-full rounded-[3px]! font-normal!" isLoading={busy}>{busy ? 'Saving…' : 'Save password'}</Button>
         </form>
       : <p className="text-[15px]"><Link to="/forgot-password" className="font-semibold underline" style={{ color: 'var(--cb-accent)' }}>Request a new link</Link></p>}
   </AuthShell>;

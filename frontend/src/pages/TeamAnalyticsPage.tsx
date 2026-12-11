@@ -13,6 +13,7 @@ import {
   type OrgContext,
 } from '../api/org';
 import { useOrgContext } from '../hooks/useOrgContext';
+import { AssetAnalytics } from '../components/AssetAnalytics';
 import { ReportingSummary } from '../components/ReportingSummary';
 import { apiErrorDetail } from '../api/_shared';
 
@@ -30,7 +31,7 @@ function StatTile({ label, value }: { label: string; value: string | number }) {
 
 export function TeamAnalyticsPage() {
   const { canManageTeam } = useOrgContext();
-  return <div className="cb-workspace"><h1>Reporting</h1><ReportingSummary />{canManageTeam && <details><summary>Content performance and team operations</summary><TeamOperations /></details>}</div>;
+  return <div className="cb-workspace"><h1>Reporting</h1><AssetAnalytics scope="workspace" /><details><summary>Team totals and reporting scope</summary><ReportingSummary /></details>{canManageTeam && <details><summary>Content performance and team operations</summary><TeamOperations /></details>}</div>;
 }
 
 function TeamOperations() {
@@ -116,7 +117,7 @@ function AssignmentsCard({ members }: { members: MemberStats[] }) {
   const withdraw = useMutation({
     mutationFn: (id: string) => assignmentsApi.remove(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['org-assignments-made'] });
+      void queryClient.invalidateQueries({ queryKey: ['org-assignments-made'] });
       toast.success('Assignment withdrawn.');
     },
     onError: () => toast.error('Could not withdraw the assignment.'),
@@ -211,7 +212,7 @@ function MembersCard({ members, canAssignLeaders }: { members: MemberStats[]; ca
     mutationFn: ({ userId, leaderId }: { userId: string; leaderId: string | null }) =>
       orgApi.assignMemberLeader(userId, leaderId),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['org-members'] });
+      void queryClient.invalidateQueries({ queryKey: ['org-members'] });
       toast.success('Team updated.');
     },
     onError: (err: unknown) =>

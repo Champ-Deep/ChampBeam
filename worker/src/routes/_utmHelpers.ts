@@ -2,6 +2,7 @@
  * Helpers shared by routes/utm.ts and routes/_utmAnalytics.ts (the helper
  * section of backend/app/api/v1/utm.py plus Python-compat formatting).
  */
+import { orgVisibleSql, type ScopeUser } from "../lib/orgScope";
 import type { Ctx } from "../env";
 import { httpError } from "../lib/errors";
 import { requestOrigin } from "../lib/request";
@@ -11,7 +12,7 @@ import { requestOrigin } from "../lib/request";
  * typed `bot` at insert time (services/ua.ts), so every attribution read drops
  * them with this predicate (alias `ce`). Do not write a second filter.
  */
-export const REAL_CLICK = "COALESCE(ce.device_type, '') != 'bot'";
+export const REAL_CLICK = "COALESCE(ce.device_type, '') != 'bot' AND lower(COALESCE(ce.user_agent, '')) NOT LIKE '%proofpoint%' AND lower(COALESCE(ce.user_agent, '')) NOT LIKE '%mimecast%' AND lower(COALESCE(ce.user_agent, '')) NOT LIKE '%barracuda%' AND lower(COALESCE(ce.user_agent, '')) NOT LIKE '%safelinks%'";
 
 /** Canonical lowercase hyphenated UUID, or null when `v` is not a UUID (`_to_uuid`). */
 export function normUuid(v: string | null | undefined): string | null {
@@ -145,10 +146,12 @@ export const num = (v: unknown): number => (v == null ? 0 : Number(v));
  * `_get_user_link`: the caller's link or 404 "Link not found". (Python 500'd
  * on a malformed id when the UUID cast failed; here that is a plain 404.)
  */
-export async function getUserLink(c: Ctx, linkId: string, userId: string): Promise<Record<string, unknown>> {
+export async function getUserLink(c: Ctx, linkId: string, user: ScopeUser): Promise<Record<string, unknown>> {
   const id = normUuid(linkId);
+  // A link outside the caller's current workspace reads as not found (same rule as the lists).
+  const [org, ...orgParams] = orgVisibleSql(user, "organization_id");
   const row = id
-    ? await c.env.DB.prepare("SELECT * FROM link_clicks WHERE id = ? AND user_id = ?").bind(id, userId).first()
+    ? await c.env.DB.prepare(`SELECT * FROM link_clicks WHERE id = ? AND user_id = ? AND ${org}`).bind(id, user.userId, ...orgParams).first()
     : null;
   if (!row) httpError(404, "Link not found");
   return row!;
