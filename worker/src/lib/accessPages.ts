@@ -4,7 +4,7 @@
  * the email gate, the access-code gate). Port of backend/app/api/access_pages.py.
  * Dependency-free and inline-styled so they render even when the SPA is down.
  *
- * Each function returns a ready `Response` (text/html) — `return blockedPage(...)`
+ * Each function returns a ready `Response` (text/html): `return blockedPage(...)`
  * straight from a Hono handler.
  *
  * Exports:
@@ -15,7 +15,7 @@
  */
 
 const BLOCK_COPY: Record<string, [string, string]> = {
-  expired: ["Link expired", "This link is no longer available — it passed its expiry date."],
+  expired: ["Link expired", "This link is no longer available. It passed its expiry date."],
   revoked: ["Link revoked", "The sender has turned off access to this link."],
   maxed: ["View limit reached", "This link self-destructed after reaching its view limit."],
   vpn: ["Access blocked", "Opens from VPNs or anonymizing proxies aren’t allowed for this link."],
