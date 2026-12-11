@@ -101,7 +101,7 @@ function Headline({ lines, reduced }: { lines: string[]; reduced: boolean | null
   return <h1 className="lp-h1">{lines.map((l, i) => <span key={l} className="lp-h1-line"><motion.span initial={reduced ? false : { y: '105%' }} animate={{ y: 0 }} transition={{ duration: 0.7, delay: 0.08 + i * 0.09, ease: [0.16, 1, 0.3, 1] }}>{l}</motion.span></span>)}</h1>;
 }
 
-/** Direction A: the product talking. Headline left, live activity right. */
+/** Direction A, the default: the product talking. Headline left, live activity right. */
 function HeroLive({ reduced }: { reduced: boolean | null }) {
   return <section className="lp-hero lp-hero-live" aria-labelledby="lp-hero-title">
     <div className="lp-hero-copy">
@@ -115,7 +115,7 @@ function HeroLive({ reduced }: { reduced: boolean | null }) {
   </section>;
 }
 
-/** Direction C, the default: the globe from the November landing, links travelling between cities as they are opened. */
+/** Direction C: the globe from the November landing, links travelling between cities as they are opened. */
 function HeroGlobe({ reduced }: { reduced: boolean | null }) {
   return <section className="lp-hero lp-hero-live lp-hero-globe" aria-labelledby="lp-hero-title">
     <div className="lp-hero-copy">
@@ -161,7 +161,8 @@ const steps = [
 export function SignedOutLanding() {
   const reduced = useReducedMotion();
   const [params] = useSearchParams();
-  const look = params.get('look') === 'editorial' ? 'editorial' : params.get('look') === 'live' ? 'live' : 'globe';
+  // Champ picked live activity as the default (11 Dec). The globe and editorial heroes stay one query away.
+  const look = params.get('look') === 'editorial' ? 'editorial' : params.get('look') === 'globe' ? 'globe' : 'live';
   return <div className="lp" data-look={look}>
     {look === 'editorial' ? <HeroEditorial reduced={reduced} /> : look === 'live' ? <HeroLive reduced={reduced} /> : <HeroGlobe reduced={reduced} />}
     <HostTypes />
