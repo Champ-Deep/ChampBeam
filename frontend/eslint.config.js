@@ -9,7 +9,9 @@ import tseslint from 'typescript-eslint';
 export default tseslint.config(
   // Playwright and the Vitest config live outside tsconfig.app.json; the e2e
   // suite is linted by Playwright's own tooling.
-  { ignores: ['dist', 'node_modules', 'coverage', 'e2e/**', 'playwright.config.ts', 'vitest.config.ts', 'vite.config.ts', 'eslint.config.js'] },
+  { ignores: ['dist', 'node_modules', 'coverage', 'e2e/**', 'playwright.config.ts', 'vitest.config.ts', 'vite.config.ts', 'eslint.config.js',
+    // Vendored 21st.dev component (Voxel QR by Louis Studios), kept as shipped apart from type assertions.
+    'src/components/ui/voxel-qr.tsx'] },
   {
     files: ['**/*.{ts,tsx}'],
     extends: [js.configs.recommended, ...tseslint.configs.recommendedTypeChecked],
