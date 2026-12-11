@@ -94,7 +94,7 @@ jobs:
         working-directory: frontend
       - run: npm ci
         working-directory: worker
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps chromium firefox webkit
         working-directory: frontend
       - run: npm run build
         working-directory: frontend

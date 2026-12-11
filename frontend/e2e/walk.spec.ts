@@ -279,7 +279,7 @@ test('signed out: /, /sign-in, /sign-up at 390/768/1440 in every theme: no overf
         if (errs.length) problems.push(`${theme} ${width} ${route}: console ${errs.join(' | ')}`);
         const v = await contrast(page, axePath);
         for (const s of v) problems.push(`${theme} ${width} ${route}: ${s.slice(0, 220)}`);
-        if (theme === 'paper') writeFileSync(path.join(OUT, `signed-out-${width}-${route.replace(/[^a-z0-9]+/gi, '_')}.png`), await page.screenshot({ fullPage: true }));
+        if (theme === 'paper') writeFileSync(path.join(OUT, `signed-out-${test.info().project.name}-${width}-${route.replace(/[^a-z0-9]+/gi, '_')}.png`), await page.screenshot({ fullPage: true }));
         summary.push({ signedOut: route, theme, width, overflow, errors: errs.length, contrast: v.length });
         await page.close();
       }

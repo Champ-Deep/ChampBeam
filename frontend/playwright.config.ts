@@ -34,5 +34,8 @@ export default defineConfig({
       name: 'chromium',
       use: { ...devices['Desktop Chrome'], launchOptions: { executablePath } },
     },
+    // Other engines run the signed-out walk only. Locally run one at a time: --project=firefox, then --project=webkit.
+    { name: 'firefox', grep: /signed out/, use: { ...devices['Desktop Firefox'] } },
+    { name: 'webkit', grep: /signed out/, use: { ...devices['Desktop Safari'] } },
   ],
 });
