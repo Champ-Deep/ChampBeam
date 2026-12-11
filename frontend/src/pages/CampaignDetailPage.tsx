@@ -7,6 +7,8 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   LineChart, Line,
 } from 'recharts';
+import { LoadFailed } from '../components/LoadFailed';
+import { isLoadFailure } from '../lib/loadError';
 import { Card, CardHeader, CardTitle, LoadingSpinner, Button } from '../components/ui';
 import { DateRangePicker } from '../components/ui/DateRangePicker';
 import { ExportButton } from '../components/ui/ExportButton';
@@ -30,12 +32,14 @@ export function CampaignDetailPage() {
   const [links, setLinks] = useState<LinkPerformanceItem[]>([]);
   const [dateRange, setDateRange] = useState<DateRangeOpts>({ days: 90 });
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<unknown>(null);
 
   const loadData = useCallback(async () => {
     if (!name) return;
     try {
       setLoading(true);
       // Load detail first (required), then others independently
+      setLoadError(null);
       const d = await utmApi.getCampaignDetail(name, dateRange);
       setDetail(d);
 
@@ -50,16 +54,27 @@ export function CampaignDetailPage() {
       if (results[1].status === 'fulfilled') setDevices(results[1].value);
       if (results[2].status === 'fulfilled') setTimeline(results[2].value.data);
       if (results[3].status === 'fulfilled') setLinks(results[3].value);
-    } catch {
-      // Detail call failed, still show the error state
+    } catch (err) {
+      setDetail(null);
+      setLoadError(err);
     } finally {
       setLoading(false);
     }
   }, [name, dateRange, geoLevel]);
 
-  useEffect(() => { loadData(); }, [loadData]);
+  useEffect(() => { void loadData(); }, [loadData]);
 
   if (loading) return <div className="max-w-6xl mx-auto py-8 px-4"><LoadingSpinner /></div>;
+  if (!detail && isLoadFailure(loadError)) {
+    return (
+      <div className="max-w-6xl mx-auto py-8 px-4 space-y-6">
+        <Link to="/analytics?tab=campaigns">
+          <Button variant="ghost" size="sm"><ArrowLeft className="h-4 w-4 mr-1" /> Back to Campaigns</Button>
+        </Link>
+        <LoadFailed error={loadError} onRetry={() => void loadData()} what="this campaign" />
+      </div>
+    );
+  }
   if (!detail) {
     return (
       <div className="max-w-6xl mx-auto py-8 px-4 space-y-6">
@@ -94,7 +109,7 @@ export function CampaignDetailPage() {
       <div className="flex items-center justify-between flex-wrap gap-4">
         <div className="flex items-center gap-3">
           <Link to="/analytics?tab=campaigns">
-            <Button variant="ghost" size="sm"><ArrowLeft className="h-4 w-4" /></Button>
+            <Button variant="ghost" size="sm" aria-label="Back to Campaigns"><ArrowLeft className="h-4 w-4" /></Button>
           </Link>
           <div>
             <div className="flex items-center gap-2">

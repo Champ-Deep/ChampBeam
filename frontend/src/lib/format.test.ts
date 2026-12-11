@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatBytes, formatDwell, formatRelative } from './format';
+import { formatBytes, formatDwell, formatRelative, plural, visitorLabel } from './format';
 
 describe('formatBytes', () => {
   it('formats across units', () => {
@@ -32,5 +32,25 @@ describe('formatRelative', () => {
   });
   it('produces a relative phrase for real timestamps', () => {
     expect(formatRelative(new Date(Date.now() - 60_000).toISOString())).toMatch(/minute/);
+  });
+});
+
+describe('plural', () => {
+  it('uses the singular only for exactly one', () => {
+    expect(plural(1, 'location')).toBe('1 location');
+    expect(plural(0, 'location')).toBe('0 locations');
+    expect(plural(2, 'alias', 'aliases')).toBe('2 aliases');
+  });
+});
+
+describe('visitorLabel', () => {
+  it('is stable per key, differs across keys, and says how the visitor was identified', () => {
+    const a = visitorLabel('ip:203.0.113.7');
+    expect(a?.label).toMatch(/^V-[0-9A-F]{6}$/);
+    expect(visitorLabel('ip:203.0.113.7')?.label).toBe(a?.label);
+    expect(visitorLabel('ip:203.0.113.8')?.label).not.toBe(a?.label);
+    expect(a?.how).toMatch(/IP address/);
+    expect(visitorLabel('3f1c2a9e-cookie')?.how).toMatch(/cookie/);
+    expect(visitorLabel(null)).toBeNull();
   });
 });

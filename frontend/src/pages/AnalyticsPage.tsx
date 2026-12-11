@@ -13,6 +13,7 @@ import { Card, CardHeader, CardTitle, Badge, Button, LoadingSpinner, EmptyState 
 import { DateRangePicker } from '../components/ui/DateRangePicker';
 import { ExportButton } from '../components/ui/ExportButton';
 import { GeoChart } from '../components/ui/GeoChart';
+import { plural } from '../lib/format';
 import { JourneysSection } from '../components/JourneysSection';
 import { utmApi } from '../api/utm';
 import type {
@@ -29,7 +30,7 @@ const TABS: Tab[] = ['dashboard', 'projects', 'links', 'campaigns'];
 
 export function AnalyticsPage() {
   const [params] = useSearchParams();
-  return <>{params.has('tab') ? <><div className="cb-workspace !pb-0"><Link to="/analytics">Back to Files and Pages analytics</Link></div><LinkAnalyticsOverview /></> : <div className="cb-workspace"><div className="beam-section-top"><h1>Analytics</h1><Link to="/analytics?tab=dashboard">Link and UTM analytics</Link></div><AssetAnalytics /></div>}</>;
+  return <>{params.has('tab') ? <><div className="cb-workspace !pb-0"><Link className="inline-flex items-center pointer-coarse:min-h-11" to="/analytics">Back to Files and Pages analytics</Link></div><LinkAnalyticsOverview /></> : <div className="cb-workspace"><div className="beam-section-top"><h1>Analytics</h1><Link to="/analytics?tab=dashboard">Link and UTM analytics</Link></div><AssetAnalytics /></div>}</>;
 }
 
 function LinkAnalyticsOverview() {
@@ -157,7 +158,7 @@ function LinkAnalyticsOverview() {
     }
   }, [projectId, dateRange]);
 
-  useEffect(() => { loadDashboard(); }, [loadDashboard]);
+  useEffect(() => { void loadDashboard(); }, [loadDashboard]);
 
   // Load links for the Links tab
   const loadLinks = useCallback(async () => {
@@ -176,15 +177,15 @@ function LinkAnalyticsOverview() {
   }, [projectId]);
 
   useEffect(() => {
-    if (activeTab === 'links') loadLinks();
+    if (activeTab === 'links') void loadLinks();
   }, [activeTab, loadLinks]);
 
   useEffect(() => {
-    if (activeTab === 'projects' && !projectsTabLoaded) loadProjectOverviews();
+    if (activeTab === 'projects' && !projectsTabLoaded) void loadProjectOverviews();
   }, [activeTab, projectsTabLoaded, loadProjectOverviews]);
 
   useEffect(() => {
-    if (activeTab === 'campaigns') loadCampaigns();
+    if (activeTab === 'campaigns') void loadCampaigns();
   }, [activeTab, loadCampaigns]);
 
   const handleGeoLevelChange = async (level: 'country' | 'region' | 'city') => {
@@ -401,7 +402,7 @@ function LinkAnalyticsOverview() {
                 <CardHeader>
                   <CardTitle>Geographic Breakdown</CardTitle>
                   {geoData.length > 0 && (
-                    <span className="text-sm text-slate-500">{geoData.length} locations</span>
+                    <span className="text-sm text-slate-500">{plural(geoData.length, 'location')}</span>
                   )}
                 </CardHeader>
                 <GeoChart data={geoData} level={geoLevel} onLevelChange={handleGeoLevelChange} />
@@ -540,7 +541,7 @@ function LinkAnalyticsOverview() {
                                 </span>
                               )}
                               {!link.utm_source && !link.utm_medium && !link.utm_campaign && (
-                                <span className="text-gray-400">--</span>
+                                <span className="text-gray-500">--</span>
                               )}
                             </div>
                           </td>
@@ -548,7 +549,7 @@ function LinkAnalyticsOverview() {
                             {link.project_name ? (
                               <Badge variant="info" size="sm">{link.project_name}</Badge>
                             ) : (
-                              <span className="text-gray-400 text-xs">--</span>
+                              <span className="text-gray-500 text-xs">--</span>
                             )}
                           </td>
                           <td className="px-4 py-3 text-sm text-gray-900 font-semibold text-right">
@@ -595,9 +596,12 @@ function LinkAnalyticsOverview() {
                     key={project.id}
                     className="cursor-pointer hover:shadow-md transition-shadow"
                     onClick={() => navigate(`/projects/${project.id}`)}
+                    role="link"
+                    tabIndex={0}
+                    onKeyDown={(e) => { if (e.key === 'Enter') void navigate(`/projects/${project.id}`); }}
                   >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
                         <div className="w-10 h-10 bg-brand-purple/10 rounded-lg flex items-center justify-center">
                           <FolderOpen className="w-5 h-5 text-brand-purple" />
                         </div>
@@ -608,7 +612,7 @@ function LinkAnalyticsOverview() {
                           )}
                         </div>
                       </div>
-                      <div className="flex items-center gap-8 text-sm">
+                      <div className="flex items-center gap-4 sm:gap-8 text-sm">
                         <div className="text-center">
                           <div className="flex items-center gap-1 text-slate-500">
                             <Link2 className="h-3.5 w-3.5" /> Links
@@ -699,9 +703,12 @@ function LinkAnalyticsOverview() {
                     key={c.campaign}
                     className="cursor-pointer hover:shadow-md transition-shadow"
                     onClick={() => navigate(`/campaigns/${encodeURIComponent(c.campaign)}`)}
+                    role="link"
+                    tabIndex={0}
+                    onKeyDown={(e) => { if (e.key === 'Enter') void navigate(`/campaigns/${encodeURIComponent(c.campaign)}`); }}
                   >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
                         <div className="w-10 h-10 bg-brand-purple/10 rounded-lg flex items-center justify-center">
                           <Megaphone className="w-5 h-5 text-brand-purple" />
                         </div>
@@ -714,7 +721,7 @@ function LinkAnalyticsOverview() {
                           </p>
                         </div>
                       </div>
-                      <div className="flex items-center gap-8 text-sm">
+                      <div className="flex items-center gap-4 sm:gap-8 text-sm">
                         <div className="text-center">
                           <div className="flex items-center gap-1 text-slate-500">
                             <Link2 className="h-3.5 w-3.5" /> Links

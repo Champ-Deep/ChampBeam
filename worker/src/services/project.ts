@@ -74,3 +74,20 @@ export async function getProjectStats(db: Db, projectId: string): Promise<{ link
     .get();
   return { link_count: Number(row?.linkCount ?? 0), total_clicks: Number(row?.totalClicks ?? 0) };
 }
+
+/** getProjectStats for every project a user owns, in one GROUP BY (the list used to run one query per project). */
+export async function getProjectStatsForUser(db: Db, userId: string): Promise<Map<string, { link_count: number; total_clicks: number }>> {
+  const rows = await db
+    .select({
+      projectId: linkClicks.projectId,
+      linkCount: sql<number>`COUNT(${linkClicks.id})`,
+      totalClicks: sql<number>`COALESCE(SUM(${linkClicks.clickCount}), 0)`,
+    })
+    .from(linkClicks)
+    .innerJoin(projects, eq(projects.id, linkClicks.projectId))
+    .where(eq(projects.userId, userId))
+    .groupBy(linkClicks.projectId);
+  const out = new Map<string, { link_count: number; total_clicks: number }>();
+  for (const r of rows) if (r.projectId) out.set(r.projectId, { link_count: Number(r.linkCount), total_clicks: Number(r.totalClicks) });
+  return out;
+}

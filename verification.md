@@ -4,7 +4,7 @@ Status: implementation ready for the existing final release gate, not approved f
 
 ## Candidate and scope
 
-Worktree: /Users/deep/.hermes/kanban/workspaces/t_ecd0915f/wt
+Worktree: a worktree outside any repo
 Branch: feat/one-composer-ui
 PR target: v3/cloudflare-release, incorporating e0a472f90c2e505384603e6904ecc752c5761098.
 Integrated UI tested at 9839bbe6f7cf23963390a01848c94a01f04434fc. Final follow-up changes are the Appearance copy punctuation fix, corrected DESIGN.md, non-destructive QA setup guard, this report and the additional media-render test. The final published SHA is recorded on t_ecd0915f and its draft PR.

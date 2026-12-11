@@ -37,7 +37,7 @@ export function PerformancePage() {
     }
   }, [dateRange, projectId]);
 
-  useEffect(() => { loadLinks(); }, [loadLinks]);
+  useEffect(() => { void loadLinks(); }, [loadLinks]);
 
   const handleDelete = async (linkId: string, url: string) => {
     if (!(await confirm({ message: `Delete link for "${url}"?\n\nThis will also delete all click tracking data for this link.`, confirmLabel: 'Delete' }))) {

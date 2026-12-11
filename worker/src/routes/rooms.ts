@@ -1,5 +1,5 @@
 /**
- * Port of backend/app/api/v1/rooms.py — mounted at /api/v1/rooms.
+ * Port of backend/app/api/v1/rooms.py, mounted at /api/v1/rooms.
  *
  * Hosted Briefing Rooms + identified visit tracking (functional spec Modules B & C).
  *
@@ -136,13 +136,20 @@ router.get("/", async (c) => {
   const db = c.var.db;
   const orgUuid = await orgUuidForUser(db, user);
   const rows = await db.select().from(rooms).where(eq(rooms.organizationId, orgUuid)).orderBy(desc(rooms.createdAt)).all();
-  const out = [];
-  for (const r of rows) out.push(roomResponse(r, await recipientCount(db, r.id)));
-  return c.json(out);
+  // One grouped count for the org, not one per room.
+  const counts = await db
+    .select({ roomId: roomRecipients.roomId, n: count(roomRecipients.id) })
+    .from(roomRecipients)
+    .innerJoin(rooms, eq(rooms.id, roomRecipients.roomId))
+    .where(eq(rooms.organizationId, orgUuid))
+    .groupBy(roomRecipients.roomId)
+    .all();
+  const byRoom = new Map(counts.map((r) => [r.roomId, Number(r.n)]));
+  return c.json(rows.map((r) => roomResponse(r, byRoom.get(r.id) ?? 0)));
 });
 
 // ============================================================================
-// Public endpoints (no auth) — back the hosted page.
+// Public endpoints (no auth), back the hosted page.
 // Registered before "/:room_id" for clarity (paths don't overlap anyway).
 // ============================================================================
 

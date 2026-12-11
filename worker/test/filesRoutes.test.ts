@@ -468,7 +468,7 @@ describe("manage", () => {
     const events = await json(await api(`/api/v1/files/${fid}/events`, { headers }));
     expect(events).toHaveLength(3);
     expect(Object.keys(events[0]).sort()).toEqual(
-      ["asn_org", "browser", "city", "clicked_at", "company_domain", "company_name", "company_type", "country", "country_code", "device_type", "id", "ip_address", "is_vpn", "os", "referrer", "region"].sort(),
+      ["asn_org", "browser", "city", "clicked_at", "company_domain", "company_name", "company_type", "country", "country_code", "device_type", "id", "ip_address", "is_vpn", "os", "referrer", "region", "visitor_key"].sort(),
     );
     expect(events.find((e: { ip_address: string }) => e.ip_address === "2.2.2.2")).toMatchObject({
       company_name: "Initech",
@@ -477,6 +477,8 @@ describe("manage", () => {
     });
     expect(events.find((e: { ip_address: string }) => e.ip_address === "1.1.1.1").company_name).toBeNull();
     expect(events[0].is_vpn).toBe(false);
+    // Fixture rows carry no cookie visitor id, so the key falls back to the IP.
+    expect(events.find((e: { ip_address: string }) => e.ip_address === "2.2.2.2").visitor_key).toBe("ip:2.2.2.2");
 
     expect(await json(await api(`/api/v1/files/${fid}/geo`, { headers }))).toEqual([
       { country: "India", country_code: "IN", clicks: 2 },

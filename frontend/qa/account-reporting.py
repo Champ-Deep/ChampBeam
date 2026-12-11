@@ -1,5 +1,7 @@
 """Explicit local fixtures against the real app routes, not a production acceptance run."""
 import importlib.util
+import os
+import sys
 import json
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
@@ -8,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / '.verify' / 'account-reporting'
 OUT.mkdir(parents=True, exist_ok=True)
 BASE = 'http://127.0.0.1:3199'
-spec = importlib.util.spec_from_file_location('audit', '/Users/deep/champ-skills/design/skills/visual-verify/scripts/audit.py')
+spec = importlib.util.spec_from_file_location('audit', os.environ.get('VISUAL_VERIFY_AUDIT') or sys.exit('Set VISUAL_VERIFY_AUDIT to the path of the visual-verify audit.py'))
 audit = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(audit)
 # Normalize modern CSS colors through the browser before the legacy audit parser.

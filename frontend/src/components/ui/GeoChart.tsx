@@ -96,7 +96,7 @@ export function GeoChart({ data, onLevelChange, level = 'country', height = 320 
             </BarChart>
           </ResponsiveContainer>
         ) : (
-          <div className="flex items-center justify-center h-full text-gray-400">
+          <div className="flex items-center justify-center h-full text-gray-500">
             <div className="text-center">
               <Globe className="w-10 h-10 mx-auto mb-2 opacity-40" />
               <p>No geo data available</p>

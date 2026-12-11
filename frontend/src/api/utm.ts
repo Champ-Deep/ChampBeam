@@ -181,6 +181,8 @@ export interface ProjectCreate {
 
 export interface ClickEvent {
   id: string;
+  /** Cookie visitor id, or `ip:<address>` when the open set no cookie. */
+  visitor_key: string | null;
   ip_address: string | null;
   device_type: string | null;
   browser: string | null;
@@ -414,6 +416,12 @@ export const utmApi = {
       `/utm/analytics/breakdown?${params.toString()}`
     );
     return _arr<UTMBreakdownItem>(response.data);
+  },
+
+  /** One link (same fields as a getLinkPerformance row), whatever its age. 404 if not yours here. */
+  async getLink(linkId: string): Promise<LinkPerformanceItem> {
+    const response = await api.get<LinkPerformanceItem>(`/utm/analytics/links/${encodeURIComponent(linkId)}`);
+    return response.data;
   },
 
   async getLinkPerformance(

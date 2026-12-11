@@ -156,7 +156,7 @@ app.add_middleware(
 setup_rate_limiting(app)
 
 # Service-key lane (X-Service-Key): validates the key, enforces the write-only
-# route allowlist (403 off-list), and applies the per-key rate limit — all
+# route allowlist (403 off-list), and applies the per-key rate limit, all
 # before routing, so scope lives in exactly one place (app/core/service_auth.py).
 app.middleware("http")(service_key_gate)
 

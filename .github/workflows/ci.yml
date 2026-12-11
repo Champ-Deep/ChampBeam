@@ -1,7 +1,8 @@
 # ChampBeam CI gate.
 #
-# Runs on every pull request and on every push to `staging` and `main`.
-# This workflow does not deploy. Production is the Cloudflare Worker in
+# Runs on every pull request and on every push to any branch, so feature
+# branches get the same gate before a PR exists.
+# This workflow does not deploy (deploy.yml does, after it passes on main). Production is the Cloudflare Worker in
 # worker/ (https://champbeam.com). Deploy is `npm run deploy` from worker/,
 # or Workers Builds with that directory as the root.
 # The backend and image jobs cover the legacy FastAPI app in backend/.
@@ -12,7 +13,7 @@ name: ci
 on:
   pull_request:
   push:
-    branches: [main, staging]
+    branches: ['**']
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -55,7 +56,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npx tsc -b
-      - run: npm run lint -- --max-warnings=200   # ratchet this down over time; 61 today
+      - run: npm run lint -- --max-warnings=3   # ratchet: 3 react-refresh warnings left
       - run: npm run test
       - name: Production build
         run: npm run build
@@ -79,6 +80,33 @@ jobs:
       - run: node scripts/check-env-overlays.mjs
       - run: npx vitest run
       - run: npx vitest run -c vitest.intranet.config.ts
+      - name: scripts tests (python stdlib only)
+        run: for t in scripts/test_*.py; do python3 "$t" || exit 1; done
+
+  walk:
+    name: browser walk (wrangler dev, local D1, no secrets)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: frontend
+      - run: npm ci
+        working-directory: worker
+      - run: npx playwright install --with-deps chromium firefox webkit
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+      # One engine per run, each with its own server and D1: parallel projects race on the shared seed.
+      - run: for p in chromium firefox webkit; do bash scripts/e2e-walk.sh --reporter=line --project=$p || exit 1; done
+        working-directory: worker
+      - uses: actions/upload-artifact@v4
+        if: always()  # screenshots on success too, so reviewers see real pages without running the walk
+        with:
+          name: walk-results
+          path: frontend/e2e-walk-results/
 
   image:
     name: backend image builds
@@ -93,10 +121,80 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  responsive:
+    # Builds the app, runs the Worker locally (wrangler dev, local D1, throwaway
+    # secrets made here), then checks phone, tablet and desktop widths with
+    # Playwright. Screenshots are uploaded as the responsive-screenshots artifact.
+    name: responsive (390, 834, 1440)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            worker/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npm ci
+        working-directory: worker
+      - name: Build the app (same origin as the Worker)
+        run: npm run build
+        working-directory: frontend
+        env:
+          VITE_API_URL: ""
+      - name: Start the Worker locally
+        working-directory: worker
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          {
+            echo "ENVIRONMENT=development"
+            echo "FRONTEND_URL=http://127.0.0.1:8799"
+            echo "REDIRECT_BASE_URL=http://127.0.0.1:8799"
+            echo "PLATFORM_REDIRECT_HOST=127.0.0.1:8799,127.0.0.1,localhost"
+            echo "BETTER_AUTH_URL=http://127.0.0.1:8799"
+            echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)"
+            echo "STORAGE_UPLOAD_SECRET=$(openssl rand -hex 16)"
+            # Blank the production values inherited from wrangler.jsonc vars.
+            echo "SHARE_ORIGIN_HOSTS="
+            echo "SUPER_ADMIN_EMAILS="
+            echo "AUTO_JOIN_EMAIL_DOMAINS="
+            echo "CORS_ALLOW_ORIGINS=http://127.0.0.1:8799"
+          } > .dev.vars
+          npx wrangler d1 migrations apply champbeam --local
+          nohup npx wrangler dev --local --port 8799 --ip 127.0.0.1 > wrangler-dev.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8799/health && exit 0; sleep 2; done
+          cat wrangler-dev.log; exit 1
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - name: Phone, tablet and desktop
+        run: npx playwright test e2e/responsive.spec.ts
+        working-directory: frontend
+        env:
+          E2E_BASE_URL: http://127.0.0.1:8799
+          PLAYWRIGHT_BUNDLED: "1"
+      - name: Whole journey (landing, sign up, host image, PDF, video and HTML, open as recipient, analytics)
+        # Sign-up is rate limited per IP; let the window from the step above pass first.
+        run: sleep 65 && npx playwright test e2e/journey.spec.ts
+        working-directory: frontend
+        env:
+          E2E_BASE_URL: http://127.0.0.1:8799
+          PLAYWRIGHT_BUNDLED: "1"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: responsive-screenshots
+          path: frontend/e2e-shots/
+          if-no-files-found: warn
+          retention-days: 14
+
   gate:
     # Single required status check for branch protection.
     name: gate
-    needs: [backend, frontend, worker, image]
+    needs: [backend, frontend, worker, image, responsive]
     runs-on: ubuntu-latest
     steps:
       - run: echo "all checks green"

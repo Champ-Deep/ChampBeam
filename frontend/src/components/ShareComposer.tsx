@@ -12,7 +12,7 @@ import { PAGE_CAP_MB, UPLOAD_CAPS_MB, UPLOAD_HINT } from '../config/uploadLimits
 import { formatBytes } from '../lib/format';
 
 import { ComposerInput, IntentControl } from './ComposerControls';
-const KINDS: Record<string, keyof typeof UPLOAD_CAPS_MB> = { 'text/html': 'html', 'application/pdf': 'pdf', 'image/jpeg': 'image', 'image/png': 'image', 'image/webp': 'image', 'video/mp4': 'video', 'video/webm': 'video' };
+const KINDS: Record<string, keyof typeof UPLOAD_CAPS_MB> = { 'text/html': 'html', 'application/pdf': 'pdf', 'image/jpeg': 'image', 'image/png': 'image', 'image/webp': 'image', 'image/gif': 'image', 'image/avif': 'image', 'image/svg+xml': 'image', 'video/mp4': 'video', 'video/webm': 'video', 'video/quicktime': 'video' };
 
 /** Preview the address the API will hand out, with the slug the user is editing. */
 function previewAddress(publicUrl: string | null | undefined, slug: string): string {
@@ -66,7 +66,8 @@ export function ShareComposer() {
   const slug = editedSlug ?? suggestion.data?.slug ?? '';
   const preview = previewAddress(suggestion.data?.public_url, slug);
   const host = domain ? profile?.available_hosts.find((h) => h.id === domain)?.hostname : profile?.share_host.default;
-  const validHost = !!host && !/[\s/:?#]/.test(host);
+  // A bare hostname, optionally with a port (local runs use 127.0.0.1:8799).
+  const validHost = !!host && /^[a-z0-9.-]+(:\d{1,5})?$/i.test(host);
   const size = file?.size ?? new Blob([text]).size;
   const htmlHostTooLarge = intent === 'host' && (html || file?.type === 'text/html') && size > PAGE_CAP_MB * 1024 * 1024;
   let externalUrl = '';

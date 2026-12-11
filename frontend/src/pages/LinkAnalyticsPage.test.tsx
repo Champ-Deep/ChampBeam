@@ -19,7 +19,7 @@ vi.mock('recharts', () => ({
 }));
 vi.mock('../api/utm', () => ({
   utmApi: {
-    getLinkPerformance: vi.fn(),
+    getLink: vi.fn(),
     getLinkClickEvents: vi.fn(),
     getLinkGeoBreakdown: vi.fn(),
     getLinkDeviceBreakdown: vi.fn(),
@@ -73,7 +73,7 @@ afterEach(cleanup);
 
 describe('link click events', () => {
   it('shows each visitor IP and the company stored for that IP', async () => {
-    vi.mocked(utmApi.getLinkPerformance).mockResolvedValue([link]);
+    vi.mocked(utmApi.getLink).mockResolvedValue(link);
     vi.mocked(utmApi.getLinkGeoBreakdown).mockResolvedValue([]);
     vi.mocked(utmApi.getLinkDeviceBreakdown).mockResolvedValue({ devices: [], browsers: [] });
     vi.mocked(utmApi.getLinkClickEvents).mockResolvedValue([
@@ -94,5 +94,31 @@ describe('link click events', () => {
     expect(screen.getByText('Initech')).toHaveAttribute('title', 'initech.example');
     expect(screen.getAllByRole('columnheader', { name: 'IP' })).toHaveLength(1);
     expect(screen.getByRole('columnheader', { name: 'Company' })).toBeInTheDocument();
+  });
+
+  const renderPage = () =>
+    render(
+      <MemoryRouter initialEntries={['/analytics/links/link-1']}>
+        <Routes>
+          <Route path="/analytics/links/:linkId" element={<LinkAnalyticsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+  it('says the load failed, with a retry, when the server errors (not "not found")', async () => {
+    vi.mocked(utmApi.getLink).mockRejectedValue({ response: { status: 500, data: { detail: 'Database busy.' } } });
+    vi.mocked(utmApi.getLinkGeoBreakdown).mockResolvedValue([]);
+    vi.mocked(utmApi.getLinkDeviceBreakdown).mockResolvedValue({ devices: [], browsers: [] });
+    vi.mocked(utmApi.getLinkClickEvents).mockResolvedValue([]);
+    renderPage();
+    expect(await screen.findByText("Could not load this link's analytics")).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.queryByText('Link Not Found')).not.toBeInTheDocument();
+  });
+
+  it('says not found for a 404', async () => {
+    vi.mocked(utmApi.getLink).mockRejectedValue({ response: { status: 404, data: { detail: 'Link not found' } } });
+    renderPage();
+    expect(await screen.findByText('Link Not Found')).toBeInTheDocument();
   });
 });

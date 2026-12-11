@@ -84,7 +84,7 @@ cf-ray: a5e3f84088b7ef0c-PDX
 
 ## 5. Cutover order
 
-Every command runs from the repo root. `$R` is the report directory, for example `~/.hermes/cache/scratch/b1-cutover`.
+Every command runs from the repo root. `$R` is the report directory, for example a scratch folder outside any repo.
 
 | # | Who | Step | Command or action | Pass condition |
 |---|---|---|---|---|
@@ -104,10 +104,10 @@ Every command runs from the repo root. `$R` is the report directory, for example
 Without these the flip lands on a host no Worker owns. On 22 Nov the champbeam.com zone had 0 Worker routes and `custom_hostnames/fallback_origin`
 returned 403. They are agent steps, done with the token Deep creates in t_7d356d6c. The token needs **four** permissions on zone champbeam.com:
 Zone Read, DNS Edit, SSL and Certificates Edit, and **Workers Routes Edit** (the card lists the first three, add the fourth when creating it).
-Saved at `~/.hermes/secrets/cf-champbeam-token`, read in-process, never echoed. Shared setup for 5a to 5d:
+Saved in a file outside any repo, named by `$CF_TOKEN_FILE`, read in-process, never echoed. Shared setup for 5a to 5d:
 
 ```
-CF=$(cat ~/.hermes/secrets/cf-champbeam-token)
+CF=$(cat "$CF_TOKEN_FILE")
 api() { curl -sS -m 20 -H "Authorization: Bearer $CF" -H 'Content-Type: application/json' "$@"; }
 Z=$(api "https://api.cloudflare.com/client/v4/zones?name=champbeam.com" | python3 -c 'import sys,json;print(json.load(sys.stdin)["result"][0]["id"])')
 ```

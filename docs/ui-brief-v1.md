@@ -366,7 +366,7 @@ Hex lives only in `index.css` token blocks.
 - `frontend/src/api/**`, `worker/**` (read only; you may run `wrangler deploy --env staging` from it), `backend/**`,
   route definitions in `App.tsx:70-103`, query keys, `frontend/.env*`, `components.json` registries.
 - The Google sign-in flow in `AuthPages.tsx:46-59` (markup only).
-- The main checkout `/Users/deep/repos/ChampBeam` (another branch with uncommitted work is checked out there).
+- The main checkout (outside this worktree) (another branch with uncommitted work is checked out there).
 - The production `champbeam` worker, any domain, route or DNS record. No merge into `main`.
 - t_dde30d1f's component choices and behaviour (precedence note in section 0).
 

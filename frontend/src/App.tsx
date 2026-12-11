@@ -1,28 +1,35 @@
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { lazy, Suspense, useEffect } from 'react';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { applyRouteMeta, routeMeta } from './lib/routeMeta';
+import { NotFoundPage } from './pages/NotFoundPage';
 import { useAuth } from './lib/authClient';
-import { ForgotPasswordPage, ResetPasswordPage, SignInPage, SignUpPage } from './pages/AuthPages';
 import { AnnouncementBanner } from './components/AnnouncementBanner';
 import { Navigation } from './components/layout/Navigation';
 import { Sidebar } from './components/layout/Sidebar';
 import { AssistantLauncher } from './components/AssistantDrawer';
 
-import { HomePage } from './pages/HomePage';
-import { AnalyticsPage } from './pages/AnalyticsPage';
-import { LinksPage } from './pages/LinksPage';
-import { ProjectDetailPage } from './pages/ProjectDetailPage';
-import { LinkAnalyticsPage } from './pages/LinkAnalyticsPage';
-import { CampaignDetailPage } from './pages/CampaignDetailPage';
-import { CampaignComparisonPage } from './pages/CampaignComparisonPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { FilesPage } from './pages/FilesPage';
-import { FileAnalyticsPage } from './pages/FileAnalyticsPage';
-import { PagesPage } from './pages/PagesPage';
-import { PageAnalyticsPage } from './pages/PageAnalyticsPage';
-import { ContentLibraryPage } from './pages/ContentLibraryPage';
-import { TeamAnalyticsPage } from './pages/TeamAnalyticsPage';
-import { VaultPage } from './pages/VaultPage';
-import { AcceptInvitationPage } from './pages/AcceptInvitationPage';
-import { AdminOrgsPage } from './pages/AdminOrgsPage';
+// Route-level split: every page but auth loads on first visit. Home is split too: its composer and landing pull in motion (about 570 kB of source).
+const SignInPage = lazy(() => import('./pages/AuthPages').then((m) => ({ default: m.SignInPage })));
+const SignUpPage = lazy(() => import('./pages/AuthPages').then((m) => ({ default: m.SignUpPage })));
+const ForgotPasswordPage = lazy(() => import('./pages/AuthPages').then((m) => ({ default: m.ForgotPasswordPage })));
+const ResetPasswordPage = lazy(() => import('./pages/AuthPages').then((m) => ({ default: m.ResetPasswordPage })));
+const HomePage = lazy(() => import('./pages/HomePage').then((m) => ({ default: m.HomePage })));
+const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })));
+const LinksPage = lazy(() => import('./pages/LinksPage').then((m) => ({ default: m.LinksPage })));
+const ProjectDetailPage = lazy(() => import('./pages/ProjectDetailPage').then((m) => ({ default: m.ProjectDetailPage })));
+const LinkAnalyticsPage = lazy(() => import('./pages/LinkAnalyticsPage').then((m) => ({ default: m.LinkAnalyticsPage })));
+const CampaignDetailPage = lazy(() => import('./pages/CampaignDetailPage').then((m) => ({ default: m.CampaignDetailPage })));
+const CampaignComparisonPage = lazy(() => import('./pages/CampaignComparisonPage').then((m) => ({ default: m.CampaignComparisonPage })));
+const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const FilesPage = lazy(() => import('./pages/FilesPage').then((m) => ({ default: m.FilesPage })));
+const FileAnalyticsPage = lazy(() => import('./pages/FileAnalyticsPage').then((m) => ({ default: m.FileAnalyticsPage })));
+const PagesPage = lazy(() => import('./pages/PagesPage').then((m) => ({ default: m.PagesPage })));
+const PageAnalyticsPage = lazy(() => import('./pages/PageAnalyticsPage').then((m) => ({ default: m.PageAnalyticsPage })));
+const ContentLibraryPage = lazy(() => import('./pages/ContentLibraryPage').then((m) => ({ default: m.ContentLibraryPage })));
+const TeamAnalyticsPage = lazy(() => import('./pages/TeamAnalyticsPage').then((m) => ({ default: m.TeamAnalyticsPage })));
+const VaultPage = lazy(() => import('./pages/VaultPage').then((m) => ({ default: m.VaultPage })));
+const AcceptInvitationPage = lazy(() => import('./pages/AcceptInvitationPage').then((m) => ({ default: m.AcceptInvitationPage })));
+const AdminOrgsPage = lazy(() => import('./pages/AdminOrgsPage').then((m) => ({ default: m.AdminOrgsPage })));
 import { useOrgContext } from './hooks/useOrgContext';
 
 
@@ -34,7 +41,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 }
 
 // Requires an active organization. `team` limits to the team-analytics tier
-// (admins + leaders). The backend enforces the real authorization — this just
+// (admins + leaders). The backend enforces the real authorization. This just
 // keeps the UI honest.
 function OrgRoute({ team = false, children }: { team?: boolean; children: React.ReactNode }) {
   const { inOrg, canReport, isLoading, error } = useOrgContext();
@@ -54,7 +61,8 @@ function Chrome({ children }: { children: React.ReactNode }) {
     return (
       <div className="flex min-h-screen flex-col md:flex-row">
         <Sidebar />
-        <main id="main-content" className="min-w-0 flex-1">{children}</main>
+        {/* pb-24: the last content can always scroll clear of the floating assistant button */}
+        <main id="main-content" className="min-w-0 flex-1 pb-24">{children}</main>
         <AssistantLauncher isAuthenticated />
       </div>
     );
@@ -67,17 +75,30 @@ function Chrome({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** Title, canonical and robots for the current route. */
+function RouteMetaSync() {
+  const { pathname } = useLocation();
+  const { isLoaded, isSignedIn } = useAuth();
+  useEffect(() => {
+    if (!isLoaded) return;
+    applyRouteMeta(routeMeta(pathname, { signedIn: !!isSignedIn, hostname: window.location.hostname }));
+  }, [pathname, isLoaded, isSignedIn]);
+  return null;
+}
+
 export default function App() {
   return (
     <div className="min-h-screen" style={{ background: 'var(--cb-bg)' }}>
+      <RouteMetaSync />
       <AnnouncementBanner />
       <Routes>
-        <Route path="/sign-in/*" element={<SignInPage />} />
-        <Route path="/sign-up/*" element={<SignUpPage />} />
-        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/sign-in/*" element={<Suspense fallback={<p role="status">Loading…</p>}><SignInPage /></Suspense>} />
+        <Route path="/sign-up/*" element={<Suspense fallback={<p role="status">Loading…</p>}><SignUpPage /></Suspense>} />
+        <Route path="/forgot-password" element={<Suspense fallback={<p role="status">Loading…</p>}><ForgotPasswordPage /></Suspense>} />
+        <Route path="/reset-password" element={<Suspense fallback={<p role="status">Loading…</p>}><ResetPasswordPage /></Suspense>} />
         <Route path="*" element={
           <Chrome>
+            <Suspense fallback={<p role="status">Loading…</p>}>
             <Routes>
                 <Route path="/" element={<HomePage />} />
                 {/* /welcome retired: the home page now serves both the marketing
@@ -105,7 +126,9 @@ export default function App() {
                 <Route path="/settings" element={<ProtectedRoute><SettingsPage /></ProtectedRoute>} />
                 <Route path="/admin/orgs" element={<ProtectedRoute><AdminOrgsPage /></ProtectedRoute>} />
                 <Route path="/accept-invitation/:id" element={<AcceptInvitationPage />} />
+                <Route path="*" element={<NotFoundPage />} />
             </Routes>
+            </Suspense>
           </Chrome>
         } />
       </Routes>

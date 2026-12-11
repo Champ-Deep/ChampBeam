@@ -155,14 +155,16 @@ point at `organizations.id` and do not change. Click events attach to links, not
 
 Inputs (all three are needed):
 1. The Clerk **production** dashboard CSV export (Settings, User exports). Deep downloads it.
-   It holds password hashes, so it is secret material: save it to `~/.hermes/secrets/clerk-prod-users-YYYYMMDD.csv`
+   It holds password hashes, so it is secret material: save it outside any repo
    with mode 600. Never in a repo, the vault, a card or chat. Delete it after the prod import.
 2. The Backend API `GET /v1/users` (external_accounts, last_sign_in_at) and org memberships, read only.
 3. The triage table Deep approved (C1): for each Clerk user, a decision of keep, personal or drop,
    plus target org and role.
 
 Script `worker/scripts/import_clerk_to_better_auth.mjs` runs as a dry run unless `--apply`, and is
-idempotent. It runs **after** the Postgres to D1 load on that environment. Per approved user:
+idempotent. It runs **after** the Postgres to D1 load on that environment.
+As built it is `worker/scripts/import_clerk_users.py`: the target is required (`--local` or `--remote`, no
+default, printed before anything runs, even a dry run reads it) and so is `--out` (the SQL file, forced to mode 600). Per approved user:
 1. Find the `users` row by `clerk_id`. If there is none, find it by a non-placeholder email. If there
    is still none, create a new row (UUID). Set the email from Clerk's primary email, `email_verified`
    from Clerk, and `full_name` only when it is null. Set `clerk_id` when it is missing.
@@ -175,7 +177,7 @@ idempotent. It runs **after** the Postgres to D1 load on that environment. Per a
 5. `drop`: no `account` row, and `is_active = 0` if the row exists. Nothing is deleted.
 6. Output: counts as JSON (`approved, matched_by_clerk_id, matched_by_email, created, duplicate,
    credential_imported, oauth_linked, no_credential, dropped, members_added`) and a per-user report
-   at `~/.hermes/secrets/import-report-<env>.csv` (no hashes in it).
+   in a file outside any repo (`import-report-<env>.csv`) (no hashes in it).
 
 Users with no importable credential (email-code-only, or a non-bcrypt hasher) can sign in through a
 magic link or reset only if D2 = Resend. Otherwise they are listed for Deep. Everyone signs in once
@@ -241,13 +243,13 @@ every region:
   or fewer each, $0, fastest (keys only). C: Clerk plus the Enhanced B2B add-on, $85/mo annual or
   $100/mo. Not offered: Pro at $20, because it does not lift the cap.
 - D2 email sender. **A (rec)**: Resend free (3,000 emails a month, 100 a day). This needs DNS records
-  on a sending subdomain and a key saved to `~/.hermes/secrets/resend.key`. B: no email at launch;
+  on a sending subdomain and a key saved in a file outside any repo. B: no email at launch;
   email-code-only users cannot sign in until it is added.
 - D3 bridge. **A (rec)**: set Clerk free keys now only if people need Cloudflare sign-in before
   Better Auth ships. B: no bridge.
 - D4 OAuth apps, only if the triage shows Google/Microsoft users: someone with access creates a
   Google OAuth client and/or a Microsoft Entra app with redirect `https://<app host>/api/auth/callback/<google|microsoft>`
-  and saves the client id and secret under `~/.hermes/secrets/`.
+  and saves the client id and secret in files outside any repo.
 
 ## 10. Cost
 

@@ -87,7 +87,7 @@ export function PagesPage() {
     onSuccess: (created) => {
       toast.success('Published. Your page is live.');
       queryClient.setQueryData<BeamPage[]>(['pages'], (prev) => [created, ...(prev ?? []).filter((p) => p.page_id !== created.page_id)]);
-      invalidate();
+      void invalidate();
     },
     onError: (err: unknown) => toast.error(publishErrorMessage(err)),
   });
@@ -96,7 +96,7 @@ export function PagesPage() {
     mutationFn: ({ id, html }: { id: string; html: string }) => pagesApi.update(id, { html }),
     onSuccess: () => {
       toast.success('Page updated. Same link, new content.');
-      invalidate();
+      void invalidate();
     },
     onError: (err: unknown) => toast.error(publishErrorMessage(err)),
   });
@@ -110,7 +110,7 @@ export function PagesPage() {
     mutationFn: (id: string) => pagesApi.delete(id),
     onSuccess: () => {
       toast.success('Page removed.');
-      invalidate();
+      void invalidate();
     },
     onError: (err: unknown) => toast.error(apiErrorDetail(err) ?? 'Could not remove page.'),
   });
@@ -119,8 +119,8 @@ export function PagesPage() {
     mutationFn: ({ id, version }: { id: string; version: number }) => pagesApi.rollback(id, version),
     onSuccess: (_, { id }) => {
       toast.success('Rolled back. The link now serves that version.');
-      queryClient.invalidateQueries({ queryKey: ['pages', id, 'versions'] });
-      invalidate();
+      void queryClient.invalidateQueries({ queryKey: ['pages', id, 'versions'] });
+      void invalidate();
     },
     onError: (err: unknown) => toast.error(apiErrorDetail(err) ?? 'Rollback failed.'),
   });
@@ -130,7 +130,7 @@ export function PagesPage() {
       pagesApi.batch(files, domainId),
     onSuccess: () => {
       toast.success('Published as a set. Cross-links were rewritten automatically.');
-      invalidate();
+      void invalidate();
     },
     onError: (err: unknown) => toast.error(publishErrorMessage(err)),
   });
@@ -849,8 +849,8 @@ function LinksPanel({ page, onDone }: { page: BeamPage; onDone: () => void }) {
     setApplying(true);
     try {
       const result = await pagesApi.applyLinks(page.page_id, { routes, auto_map: true });
-      queryClient.invalidateQueries({ queryKey: ['pages'] });
-      queryClient.invalidateQueries({ queryKey: ['pages', page.page_id, 'links'] });
+      void queryClient.invalidateQueries({ queryKey: ['pages'] });
+      void queryClient.invalidateQueries({ queryKey: ['pages', page.page_id, 'links'] });
       if (result.rewritten.length > 0) {
         toast.success(`Rewired ${result.rewritten.length} link${result.rewritten.length === 1 ? '' : 's'}. New version live.`);
       } else {

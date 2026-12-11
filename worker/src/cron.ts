@@ -1,5 +1,5 @@
 /**
- * Scheduled work — replaces the asyncio loops started in main.py's lifespan
+ * Scheduled work, replaces the asyncio loops started in main.py's lifespan
  * (expiry_sweeper_loop, domain_provision_loop) plus housekeeping for the D1
  * rate counters that replaced Redis TTLs. Schedules live in wrangler.jsonc.
  */

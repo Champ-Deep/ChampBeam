@@ -537,12 +537,13 @@ describe("analytics: per-link", () => {
     const events = await json<any[]>(await api(`${U}/analytics/links/${link}/events`, { headers }));
     expect(events.length).toBe(3);
     expect(Object.keys(events[0])).toEqual([
-      "id", "ip_address", "device_type", "browser", "os", "country", "country_code", "region", "city", "referrer", "is_vpn", "asn_org", "clicked_at",
+      "id", "visitor_key", "ip_address", "device_type", "browser", "os", "country", "country_code", "region", "city", "referrer", "is_vpn", "asn_org", "clicked_at",
       "company_name", "company_domain", "company_type",
     ]);
     expect(events.filter((e) => e.is_vpn).length).toBe(1);
     expect(events[2].city).toBe("Bengaluru"); // oldest last
     expect(events[2]).toMatchObject({
+      visitor_key: "ip:203.0.113.10",
       ip_address: "203.0.113.10",
       company_name: "Initech",
       company_domain: "initech.example",

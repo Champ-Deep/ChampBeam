@@ -2,7 +2,7 @@
 
 Task: t_5a32899a. Implementation phase only. Release QA and draft PR belong to t_6dab273c.
 
-Worktree: /Users/deep/.hermes/kanban/workspaces/t_ecd0915f/wt
+Worktree: a worktree outside any repo
 Branch: feat/one-composer-ui
 Backend base: 058ba6b26a027c7e762a455680b4a38efc6c0bfc
 Design authority: setup task t_bd7bbc78 PRODUCT.md and DESIGN.md at ddec72e. The older root copies still require reconciliation by integration QA. Registry compatibility edits were explicitly approved by main on this task.

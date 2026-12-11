@@ -4,7 +4,7 @@
  * the email gate, the access-code gate). Port of backend/app/api/access_pages.py.
  * Dependency-free and inline-styled so they render even when the SPA is down.
  *
- * Each function returns a ready `Response` (text/html) — `return blockedPage(...)`
+ * Each function returns a ready `Response` (text/html): `return blockedPage(...)`
  * straight from a Hono handler.
  *
  * Exports:
@@ -15,7 +15,7 @@
  */
 
 const BLOCK_COPY: Record<string, [string, string]> = {
-  expired: ["Link expired", "This link is no longer available — it passed its expiry date."],
+  expired: ["Link expired", "This link is no longer available. It passed its expiry date."],
   revoked: ["Link revoked", "The sender has turned off access to this link."],
   maxed: ["View limit reached", "This link self-destructed after reaching its view limit."],
   vpn: ["Access blocked", "Opens from VPNs or anonymizing proxies aren’t allowed for this link."],
@@ -52,7 +52,8 @@ function shell(title: string, body: string, status: number, brand: string | null
   button { padding:10px 16px; border:0; border-radius:10px; background:#34d399; color:#04120b;
     font-weight:600; font-size:14px; cursor:pointer; }
 </style></head><body><div class="card">${brandHtml}${body}</div></body></html>`;
-  return new Response(page, { status, headers: { "content-type": "text/html; charset=utf-8" } });
+  // Gate and blocked pages belong to someone's private share: never in search results.
+  return new Response(page, { status, headers: { "content-type": "text/html; charset=utf-8", "x-robots-tag": "noindex, nofollow" } });
 }
 
 export function blockedPage(reason: string, { brand = null }: { brand?: string | null } = {}): Response {

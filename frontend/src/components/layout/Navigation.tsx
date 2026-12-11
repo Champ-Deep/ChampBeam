@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Link2, BarChart3, FolderOpen, Menu, X, Settings, FileText, Globe, Library, Users, Radio } from 'lucide-react';
 
 import { clsx } from 'clsx';
+import { LandingNav } from '../landing/LandingNav';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../lib/authClient';
 import { Button } from '../ui/Button';
@@ -68,6 +69,8 @@ export function Navigation() {
     if (link.requiresVault && !vaultEnabled) return false;
     return true;
   });
+
+  if (signedOut) return <LandingNav />;
 
   return (
     <nav className="beam-public-nav bg-white border-b border-slate-200 sticky top-0 z-50">

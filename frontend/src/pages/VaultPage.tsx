@@ -36,6 +36,8 @@ export function VaultPage() {
   const { data: assets = [], isLoading, isError, error } = useQuery<VaultAsset[]>({
     queryKey: ['vault-assets', submitted],
     queryFn: () => champvaultApi.listAssets({ q: submitted || undefined }),
+    // 503 means ChampVault is not configured: show that now instead of retrying behind a skeleton.
+    retry: (n, err) => (err as { response?: { status?: number } })?.response?.status !== 503 && n < 3,
   });
 
   // The My Favorites shelf resolves independently of the search, so a favorite
@@ -65,8 +67,8 @@ export function VaultPage() {
       setLastBeam({ id: res.asset_id, url: res.beam_url });
       await navigator.clipboard.writeText(res.beam_url).catch(() => {});
       toast.success('Beam created and link copied to your clipboard.');
-      queryClient.invalidateQueries({ queryKey: ['links'] });
-      queryClient.invalidateQueries({ queryKey: ['assignments-mine'] });
+      void queryClient.invalidateQueries({ queryKey: ['links'] });
+      void queryClient.invalidateQueries({ queryKey: ['assignments-mine'] });
     },
     onError: (err: unknown) => toast.error(errDetail(err) ?? 'Could not create the beam.'),
   });
@@ -88,8 +90,8 @@ export function VaultPage() {
       toast.error(errDetail(err) ?? 'Could not update favorite.');
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ['vault-assets', submitted] });
-      queryClient.invalidateQueries({ queryKey: ['champvault-favorites'] });
+      void queryClient.invalidateQueries({ queryKey: ['vault-assets', submitted] });
+      void queryClient.invalidateQueries({ queryKey: ['champvault-favorites'] });
     },
   });
 
@@ -104,7 +106,7 @@ export function VaultPage() {
       <div className="mb-6">
         <h1 className="text-3xl font-bold text-slate-900">Vault</h1>
         <p className="text-slate-600 mt-1">
-          Browse the ChampVault hub, favorite what you send often, and beam an asset — we wrap it in
+          Browse the ChampVault hub, favorite what you send often, and beam an asset: we wrap it in
           a tracked link and record every open.
         </p>
       </div>
@@ -313,8 +315,10 @@ function AssetRow({
                 type="button"
                 className="text-green-700 hover:text-green-900"
                 onClick={() => {
-                  navigator.clipboard.writeText(lastBeamUrl);
-                  toast.success('Copied');
+                  void navigator.clipboard.writeText(lastBeamUrl).then(
+                    () => toast.success('Copied'),
+                    () => toast.error('Could not copy. Select the link and copy it manually.'),
+                  );
                 }}
                 aria-label="Copy beam link"
               >

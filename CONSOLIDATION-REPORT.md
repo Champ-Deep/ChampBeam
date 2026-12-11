@@ -15,7 +15,7 @@ already renamed it. `ChampUTM` now redirects. There is no separate repo to
 migrate. All work here is in the single `Champ-Deep/ChampBeam` repo.
 
 Clone: `git@github.com:Champ-Deep/ChampBeam.git`
-Working clone: `/Users/deep/Apps&Projects/ChampBeam-v2`
+Working clone: a clone outside any repo
 
 ---
 

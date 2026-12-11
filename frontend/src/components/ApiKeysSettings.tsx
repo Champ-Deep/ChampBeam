@@ -29,7 +29,7 @@ export function ApiKeysSettings() {
     onSuccess: (created) => {
       setCreatedKey(created);
       setName('');
-      queryClient.invalidateQueries({ queryKey: ['api-keys'] });
+      void queryClient.invalidateQueries({ queryKey: ['api-keys'] });
     },
     onError: (err: unknown) => {
       const msg =
@@ -43,7 +43,7 @@ export function ApiKeysSettings() {
     mutationFn: (id: string) => apiKeysApi.revoke(id),
     onSuccess: () => {
       toast.success('API key revoked.');
-      queryClient.invalidateQueries({ queryKey: ['api-keys'] });
+      void queryClient.invalidateQueries({ queryKey: ['api-keys'] });
     },
     onError: () => toast.error('Could not revoke API key.'),
   });

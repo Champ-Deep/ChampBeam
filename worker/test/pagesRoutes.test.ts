@@ -478,4 +478,40 @@ describe("analytics, Beam State admin, timeline", () => {
     expect(t1.state_token).not.toBe(t2.state_token);
     expect((await row(pid)).state_token).toBe(t2.state_token);
   });
+
+  it("the list reads stats in grouped queries, and each list item equals the single-page response", async () => {
+    const { headers } = await authedUser();
+    const ids: string[] = [];
+    for (let i = 0; i < 6; i++) ids.push((await publish(headers, { title: `List ${i}` })).page_id);
+    await api(`/api/v1/pages/${ids[0]}`, { method: "PUT", json: { html: "<html><body>v2</body></html>" }, headers });
+    await api(`/api/v1/pages/${ids[1]}`, { method: "PUT", json: { html: "<html><body>v2</body></html>" }, headers });
+    expect((await api(`/api/v1/pages/${ids[1]}/versions/1/rollback`, { method: "POST", headers })).status).toBe(200);
+    const at = new Date().toISOString();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO click_events (id, file_id, visitor_id, ip_address, is_vpn, is_revisit, clicked_at) VALUES (?,?,?,?,0,1,?)").bind(crypto.randomUUID(), ids[2], "v1", "198.51.100.1", at),
+      env.DB.prepare("INSERT INTO click_events (id, file_id, visitor_id, ip_address, is_vpn, is_revisit, clicked_at) VALUES (?,?,?,?,0,0,?)").bind(crypto.randomUUID(), ids[2], "v2", "198.51.100.2", at),
+      env.DB.prepare("INSERT INTO page_engagements (id, file_id, session_id, page, dwell_ms, created_at) VALUES (?,?,?,1,?,?)").bind(crypto.randomUUID(), ids[3], "s1", 1500, at),
+    ]);
+
+    const db = env.DB as unknown as { prepare: (q: string) => unknown };
+    const real = db.prepare.bind(db);
+    let queries = 0;
+    db.prepare = (q: string) => (queries++, real(q));
+    let list: any[];
+    try {
+      list = await json(await api("/api/v1/pages", { headers }));
+    } finally {
+      db.prepare = real;
+    }
+    // 4 reads per page before (6 pages: 24 + auth and list); now 3 grouped reads for the whole list.
+    expect(list.length).toBe(6);
+    expect(queries).toBeLessThan(12);
+
+    for (const item of list) expect(item, item.page_id).toEqual(await json(await api(`/api/v1/pages/${item.page_id}`, { headers })));
+    const byId = new Map(list.map((p) => [p.page_id, p]));
+    expect(byId.get(ids[0]).current_version).toBe(2);
+    expect(byId.get(ids[1]).current_version).toBe(3); // rollback snapshots as a new version
+    expect([byId.get(ids[2]).unique_visitors, byId.get(ids[2]).revisits]).toEqual([2, 1]);
+    expect(byId.get(ids[3]).total_dwell_ms).toBe(1500);
+  });
 });

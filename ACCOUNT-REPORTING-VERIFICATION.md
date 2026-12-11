@@ -2,7 +2,7 @@
 
 Task: t_024d88f9. Implementation phase only. Downstream t_6dab273c owns integrated QA and the draft PR.
 
-Workspace: /Users/deep/.hermes/kanban/workspaces/t_ecd0915f/wt
+Workspace: a worktree outside any repo
 Branch: feat/one-composer-ui
 Base HEAD: 058ba6b26a027c7e762a455680b4a38efc6c0bfc
 This run made no commit, push, production change or backend implementation change. The shared worktree includes concurrent sibling work.
@@ -44,7 +44,7 @@ Browser: http://127.0.0.1:3199/team?role=viewer and /settings?role=admin. Server
 
 ## Browser scope and screenshots
 
-Screenshots and machine results: /Users/deep/.hermes/kanban/workspaces/t_ecd0915f/wt/.verify/account-reporting/
+Screenshots and machine results: `.verify/account-reporting/` in that worktree
 
 All 17 final states were visually inspected, with unchanged states inspected in the preceding pass. Viewer/admin screens were checked at 375, 768 and 1440. Additional shots cover out-of-scope reporting, revoked write permission, failed profile authorization, pending profile plus pending avatar, failed-avatar account menu, mobile account menu and its scrolled bottom, and Graphite, Lagoon, Merlot and Slate. Paper is the primary three-width pass. Reduced motion was enabled.
 

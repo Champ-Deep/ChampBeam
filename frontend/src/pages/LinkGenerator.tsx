@@ -32,7 +32,7 @@ export function LinkGenerator() {
     try {
       const response = await utmApi.generateLink({ base_url: url, ...tags, preset_id: preset || undefined, domain_id: (domain ?? profile?.share_host.default_domain_id) || undefined, project_id: project || undefined, alias: alias || undefined });
       if (!response.redirect_url) throw new Error('No tracked URL returned');
-      setResult(response.redirect_url);
+      setResult(response.alias && response.short_url ? response.short_url : response.redirect_url);
       await client.invalidateQueries({ queryKey: ['utm', 'links'] });
       await client.invalidateQueries({ queryKey: ['projects'] });
     } catch (err) { setError(apiErrorDetail(err) ?? 'Could not create a tracked link. Your input is unchanged.'); }

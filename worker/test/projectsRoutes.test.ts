@@ -9,6 +9,21 @@ describe("projects router", () => {
     expect((await api("/api/v1/projects", { method: "POST", json: { name: "x" } })).status).toBe(401);
   });
 
+  it("list stats are per project in one query: an empty project reads 0, a second project keeps its own totals", async () => {
+    const { user, headers } = await authedUser();
+    const mk = async (name: string) => (await (await api("/api/v1/projects", { method: "POST", headers, json: { name } })).json<any>()).id as string;
+    const a = await mk("A");
+    const b = await mk("B");
+    const empty = await mk("Empty");
+    await seedLink(user.id, code("p"), { project_id: a, click_count: 2 });
+    await seedLink(user.id, code("p"), { project_id: b, click_count: 5 });
+    await seedLink(user.id, code("p"), { project_id: b, click_count: 1 });
+    const byId = new Map((await (await api("/api/v1/projects", { headers })).json<any[]>()).map((p) => [p.id, p]));
+    expect(byId.get(a)).toMatchObject({ link_count: 1, total_clicks: 2 });
+    expect(byId.get(b)).toMatchObject({ link_count: 2, total_clicks: 6 });
+    expect(byId.get(empty)).toMatchObject({ link_count: 0, total_clicks: 0 });
+  });
+
   it("create, list with stats, update, delete", async () => {
     const { user, headers } = await authedUser();
     const created = await api("/api/v1/projects", { method: "POST", headers, json: { name: "Q4", description: "launch" } });
