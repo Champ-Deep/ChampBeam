@@ -98,7 +98,8 @@ jobs:
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
-      - run: bash scripts/e2e-walk.sh --reporter=line
+      # One engine per run, each with its own server and D1: parallel projects race on the shared seed.
+      - run: for p in chromium firefox webkit; do bash scripts/e2e-walk.sh --reporter=line --project=$p || exit 1; done
         working-directory: worker
       - uses: actions/upload-artifact@v4
         if: always()  # screenshots on success too, so reviewers see real pages without running the walk
