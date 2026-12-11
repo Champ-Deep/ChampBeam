@@ -1,5 +1,5 @@
 /**
- * Port of backend/app/api/v1/rooms.py — mounted at /api/v1/rooms.
+ * Port of backend/app/api/v1/rooms.py, mounted at /api/v1/rooms.
  *
  * Hosted Briefing Rooms + identified visit tracking (functional spec Modules B & C).
  *
@@ -149,7 +149,7 @@ router.get("/", async (c) => {
 });
 
 // ============================================================================
-// Public endpoints (no auth) — back the hosted page.
+// Public endpoints (no auth), back the hosted page.
 // Registered before "/:room_id" for clarity (paths don't overlap anyway).
 // ============================================================================
 

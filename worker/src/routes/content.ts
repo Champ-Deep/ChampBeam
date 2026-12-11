@@ -1,5 +1,5 @@
 /**
- * Port of backend/app/api/v1/content.py — mounted at /api/v1/content.
+ * Port of backend/app/api/v1/content.py, mounted at /api/v1/content.
  *
  * Shared content library endpoints (org-scoped). Admins curate canonical
  * content; members browse and share it. Every endpoint is scoped to the
@@ -311,7 +311,7 @@ router.delete("/:content_id", async (c) => {
  * Share a library item: mints the caller's own link/file and records it.
  *
  * The body is optional and parsed permissively ({"domain_id": ...} when
- * present) — integration clients POST empty or oddly-typed bodies (e.g.
+ * present): integration clients POST empty or oddly-typed bodies (e.g.
  * curl -d '{}' sends form-urlencoded), and none of that should matter.
  */
 router.post("/:content_id/share", async (c) => {
