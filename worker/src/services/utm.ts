@@ -401,8 +401,21 @@ export type LinkViewStatus = "ok" | "revoked" | "expired" | "maxed" | "gone";
  * The gate lives in the UPDATE's WHERE, so the view cap is race-safe:
  * click_count never exceeds max_views.
  */
-export async function consumeLinkView(db: Db, linkId: string, ipAddress: string | null): Promise<LinkViewStatus> {
+export async function consumeLinkView(db: Db, linkId: string, ipAddress: string | null, count = true): Promise<LinkViewStatus> {
   const now = nowIso();
+  if (!count) {
+    // Automated visit: check the same gates without counting or using up a view.
+    const l = await db
+      .select({ revokedAt: linkClicks.revokedAt, expiresAt: linkClicks.expiresAt, maxViews: linkClicks.maxViews, clickCount: linkClicks.clickCount })
+      .from(linkClicks)
+      .where(eq(linkClicks.id, linkId))
+      .get();
+    if (!l) return "gone";
+    if (l.revokedAt != null) return "revoked";
+    if (l.expiresAt != null && l.expiresAt <= now) return "expired";
+    if (l.maxViews != null && (l.clickCount ?? 0) >= l.maxViews) return "maxed";
+    return "ok";
+  }
   const isUnique = await isUniqueClick(db, linkId, ipAddress);
   const updated = await db
     .update(linkClicks)
@@ -493,10 +506,13 @@ export async function recordFileViewEvent(
     visitorId?: string | null;
     isRevisit?: boolean;
     fileUpdates?: Partial<typeof fileAssets.$inferInsert>;
+    /** False for an automated visit: the event is stored but the view counter does not move. */
+    countTowardViews?: boolean;
   },
 ): Promise<ClickEvent> {
   const ua = parseUserAgent(args.userAgent ?? "");
   const now = nowIso();
+  const counts = args.countTowardViews !== false;
   const event = {
     id: crypto.randomUUID(),
     linkId: null,
@@ -518,13 +534,14 @@ export async function recordFileViewEvent(
       .update(fileAssets)
       .set({
         ...(args.fileUpdates ?? {}),
-        viewCount: sql`COALESCE(${fileAssets.viewCount}, 0) + 1`,
-        lastViewedAt: now,
+        ...(counts ? { viewCount: sql`COALESCE(${fileAssets.viewCount}, 0) + 1`, lastViewedAt: now } : { id: file.id }),
       })
       .where(eq(fileAssets.id, file.id)),
   ]);
-  file.viewCount = (file.viewCount ?? 0) + 1;
-  file.lastViewedAt = now;
+  if (counts) {
+    file.viewCount = (file.viewCount ?? 0) + 1;
+    file.lastViewedAt = now;
+  }
   if (args.fileUpdates) Object.assign(file, args.fileUpdates);
   return inserted[0] as ClickEvent;
 }

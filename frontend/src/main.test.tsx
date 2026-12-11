@@ -28,10 +28,13 @@ it.each([
   document.body.innerHTML = html.body.innerHTML
   vi.stubGlobal('window', { location: { hostname } })
   vi.mocked(ReactDOM.createRoot).mockImplementationOnce(() => {
-    expect(document.querySelector('link[rel="icon"]')?.getAttribute('href')).toBe(
+    expect(document.querySelector('link[rel="icon"][type="image/svg+xml"]')?.getAttribute('href')).toBe(
       branded ? '/lakeb2b-favicon.svg' : '/favicon.svg',
     )
-    expect(document.title).toBe(branded ? 'LakeB2B Share' : 'Champbeam')
+    expect(document.querySelector('link[rel="icon"][sizes]')?.getAttribute('href')).toBe(
+      branded ? '/lakeb2b-favicon.ico' : '/favicon.ico',
+    )
+    expect(document.title).toBe(branded ? 'LakeB2B Share' : 'ChampBeam: share files, pages and links, and see who opens them')
     return { render: vi.fn(), unmount: vi.fn() }
   })
 

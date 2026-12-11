@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { api, authedUser, env, json } from "./helpers";
 import { getSettings, type Env } from "../src/env";
-import { newUser, row, seedFile, seedPage } from "./serveSeed";
+import { newUser, row, seedDomain, seedFile, seedPage } from "./serveSeed";
 
 const HTML = "<!doctype html><html><head><title>T</title></head><body>hi</body></html>";
 const SANDBOX = /(^|; )sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox$/;
@@ -29,6 +29,9 @@ describe("hosted HTML sandbox (D3)", () => {
     const url = `/p/${page.slug}`;
     expect(await csp(url)).toMatch(SANDBOX);
     expect(await csp(url)).toContain("frame-ancestors 'none'"); // existing policy is kept
+    // Inside the sandbox a real landing page can use CDN images, scripts and fonts.
+    expect(await csp(url)).toContain("img-src 'self' data: blob: https:;");
+    expect(await csp(url)).toContain("script-src 'self' 'unsafe-inline' 'unsafe-eval' https:;");
 
     const off = await api(`/api/v1/pages/${page.page_id}`, { method: "PATCH", json: { html_sandbox: false }, headers });
     expect(off.status).toBe(400);
@@ -47,11 +50,26 @@ describe("hosted HTML sandbox (D3)", () => {
     expect(await csp(`/f/${f.shortCode}`)).toMatch(SANDBOX);
   });
 
-  it("leaves legacy pages alone until the owner opts in", async () => {
-    const p = await seedPage(await newUser(), HTML); // seeded row has html_sandbox NULL, like a pre-0003 page
-    expect(await csp(`/p/${p.slug}`)).not.toContain("sandbox");
+  it("sandboxes legacy pages on the app origin, and leaves them alone on a custom domain", async () => {
+    const uid = await newUser();
+    const p = await seedPage(uid, HTML); // seeded row has html_sandbox NULL, like a pre-0003 page
+    await seedDomain(uid, "legacy-brand.example.net"); // a personal custom domain: not the app origin
+    // share.example.com is the platform host in tests: the signed-in app origin.
+    expect(await csp(`/p/${p.slug}`)).toMatch(SANDBOX);
+    const other = await api(`https://legacy-brand.example.net/p/${p.slug}`);
+    expect(other.status).toBe(200);
+    expect(other.headers.get("content-security-policy") ?? "").not.toContain("sandbox");
+    expect(other.headers.get("content-security-policy") ?? "").toContain("img-src 'self' data: blob:;"); // tight without the box
     await env.DB.prepare("UPDATE file_assets SET html_sandbox = 1 WHERE id = ?").bind(p.id).run();
     expect(await csp(`/p/${p.slug}`)).toMatch(SANDBOX);
+  });
+
+  it("SVG served as a document gets no script and an opaque origin", async () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>';
+    const f = await seedFile(await newUser(), { kind: "image", mime: "image/svg+xml", filename: "x.svg", body: svg });
+    const policy = await csp(`/f/${f.shortCode}`);
+    expect(policy).toContain("default-src 'none'");
+    expect(policy).toMatch(/(^|; )sandbox$/);
   });
 
   it("HTML_SANDBOX=off disables it everywhere and stops marking new pages", async () => {

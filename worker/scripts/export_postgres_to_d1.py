@@ -19,7 +19,7 @@ Usage (from the repo root, with the backend's Python deps installed):
     # then, for each file in order:
     npx wrangler d1 execute champbeam --remote --file d1-export/0001.sql
 
-Railway rotates its proxy credentials — re-read DATABASE_URL right before the
+Railway rotates its proxy credentials, re-read DATABASE_URL right before the
 final export, and take it while writes are paused (or immediately before the
 DNS flip) so nothing lands in Postgres after the snapshot.
 """

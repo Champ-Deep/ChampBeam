@@ -8,6 +8,8 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from 'recharts';
 import { toast } from 'sonner';
+import { LoadFailed } from '../components/LoadFailed';
+import { isLoadFailure } from '../lib/loadError';
 import { Card, CardHeader, CardTitle, Button, Badge, LoadingSpinner, EmptyState } from '../components/ui';
 import { DateRangePicker } from '../components/ui/DateRangePicker';
 import { GeoChart } from '../components/ui/GeoChart';
@@ -57,6 +59,7 @@ export function PageAnalyticsPage() {
   const [deviceBreakdown, setDeviceBreakdown] = useState<DeviceBreakdown | null>(null);
   const [dateRange, setDateRange] = useState<DateRangeOpts>({ days: 30 });
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<unknown>(null);
 
   const loadData = useCallback(async () => {
     if (!pageId) return;
@@ -69,13 +72,14 @@ export function PageAnalyticsPage() {
         pagesApi.geo(pageId, { ...dateRange, level: geoLevel }),
         pagesApi.devices(pageId, dateRange),
       ]);
+      setLoadError(null);
       setPage(p);
       setSummary(s);
       setEvents(ev);
       setGeoBreakdown(geo);
       setDeviceBreakdown(devices);
-    } catch {
-      // graceful: the empty state below handles it
+    } catch (err) {
+      setLoadError(err);
     } finally {
       setLoading(false);
     }
@@ -107,6 +111,17 @@ export function PageAnalyticsPage() {
     return (
       <div className="max-w-6xl mx-auto py-8 px-4">
         <LoadingSpinner />
+      </div>
+    );
+  }
+
+  if ((!page || !summary) && isLoadFailure(loadError)) {
+    return (
+      <div className="max-w-6xl mx-auto py-8 px-4 space-y-6">
+        <Button variant="ghost" size="sm" onClick={() => navigate(-1)} leftIcon={<ArrowLeft className="h-4 w-4" />}>
+          Back
+        </Button>
+        <LoadFailed error={loadError} onRetry={() => void loadData()} what="this page's analytics" />
       </div>
     );
   }

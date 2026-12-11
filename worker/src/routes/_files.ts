@@ -11,7 +11,7 @@
  *   allocateUniqueShortCode(db, domainId)       (_allocate_unique_short_code)
  *   fileResponse(db, settings, asset)           (_to_response)
  *   authorizeAsset(asset, user, ownerToken)     (_authorize_asset)
- *   getOwnedFile(c, fileId, userId)             (_get_owned_file)
+ *   getOwnedFile(c, fileId, user)             (_get_owned_file)
  *   deleteBlobQuiet(bucket, key)                (_delete_blob_quiet / _delete_storage_async)
  *   computeSha256Async(bucket, db, fileId, key) (_compute_sha256_async)
  *   dateRange(days, startDate, endDate)         (_file_date_range / pages._date_range)
@@ -35,6 +35,7 @@ import {
 } from "../db/schema";
 import type { Ctx, Settings } from "../env";
 import type { TokenData } from "../auth/security";
+import { orgVisible, type ScopeUser } from "../lib/orgScope";
 import { bytesToHex, sha256Hex, timingSafeEqual } from "../lib/crypto";
 import { httpError } from "../lib/errors";
 import { StorageError, blobStillReferenced, deleteObject, headObject } from "../lib/storage";
@@ -58,6 +59,11 @@ export const MIME_KIND: Record<string, string> = {
   "image/png": FILE_KIND_IMAGE,
   "image/jpeg": FILE_KIND_IMAGE,
   "image/webp": FILE_KIND_IMAGE,
+  "image/gif": FILE_KIND_IMAGE,
+  "image/avif": FILE_KIND_IMAGE,
+  // SVG can carry script; filesServe gives it a no-script sandbox policy, so it can show inline.
+  "image/svg+xml": FILE_KIND_IMAGE,
+  "video/quicktime": FILE_KIND_VIDEO,
 };
 
 // Per-kind upload caps (authed users). Single source of truth: the Files and
@@ -291,13 +297,13 @@ export async function getFileRow(db: Db, fileId: string): Promise<FileAsset | un
 }
 
 /** A non-deleted file owned by the user. 400 on a bad id, 404 otherwise. */
-export async function getOwnedFile(c: Ctx, fileId: string, userId: string): Promise<FileAsset> {
+export async function getOwnedFile(c: Ctx, fileId: string, user: ScopeUser): Promise<FileAsset> {
   const fid = canonicalUuid(fileId);
   if (!fid) httpError(400, "Invalid file_id.");
   const asset = await c.var.db
     .select()
     .from(fileAssets)
-    .where(and(eq(fileAssets.id, fid), eq(fileAssets.userId, userId), ne(fileAssets.status, FILE_STATUS_DELETED)))
+    .where(and(eq(fileAssets.id, fid), eq(fileAssets.userId, user.userId), orgVisible(user, fileAssets.organizationId), ne(fileAssets.status, FILE_STATUS_DELETED)))
     .get();
   if (!asset) httpError(404, "File not found.");
   return asset;
@@ -424,3 +430,6 @@ export async function blobAvailability(c: Ctx, rawId: string, user: TokenData, h
     return c.json({ status: "storage_error" }, 503);
   }
 }
+
+/** List filter for the caller's own files and pages in the current workspace (lib/orgScope). */
+export const inActiveOrg = (user: ScopeUser) => orgVisible(user, fileAssets.organizationId);

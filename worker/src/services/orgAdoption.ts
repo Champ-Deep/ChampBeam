@@ -38,8 +38,11 @@ const UNOWNED = `organization_id IS NULL AND user_id IN (
 const FILE_FREE = `NOT EXISTS (SELECT 1 FROM file_assets x WHERE x.domain_id = ?2 AND x.short_code = file_assets.short_code)
   AND (slug IS NULL OR status = 'deleted' OR NOT EXISTS
     (SELECT 1 FROM file_assets x WHERE x.domain_id = ?2 AND x.slug = file_assets.slug AND x.status <> 'deleted'))`;
+// Named links (migration 0014) must not collide with a name or code already on the target domain either.
 const LINK_FREE = `(short_code IS NULL OR NOT EXISTS
-  (SELECT 1 FROM link_clicks x WHERE x.domain_id = ?2 AND x.short_code = link_clicks.short_code))`;
+  (SELECT 1 FROM link_clicks x WHERE x.domain_id = ?2 AND (x.short_code = link_clicks.short_code OR x.alias = link_clicks.short_code)))
+  AND (alias IS NULL OR NOT EXISTS
+  (SELECT 1 FROM link_clicks x WHERE x.domain_id = ?2 AND (x.alias = link_clicks.alias OR x.short_code = link_clicks.alias)))`;
 const ALIAS_WHERE = `domain_id IS NULL
   AND file_id IN (SELECT id FROM file_assets WHERE (domain_id IS NULL AND ${ORG_SCOPE} AND ${FILE_FREE}) OR domain_id = ?2)
   AND NOT EXISTS (SELECT 1 FROM slug_aliases x WHERE x.domain_id = ?2 AND x.slug = slug_aliases.slug)`;

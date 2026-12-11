@@ -418,6 +418,12 @@ export const utmApi = {
     return _arr<UTMBreakdownItem>(response.data);
   },
 
+  /** One link (same fields as a getLinkPerformance row), whatever its age. 404 if not yours here. */
+  async getLink(linkId: string): Promise<LinkPerformanceItem> {
+    const response = await api.get<LinkPerformanceItem>(`/utm/analytics/links/${encodeURIComponent(linkId)}`);
+    return response.data;
+  },
+
   async getLinkPerformance(
     opts?: { projectName?: string; projectId?: string; allTime?: boolean } & DateRangeOpts
   ): Promise<LinkPerformanceItem[]> {

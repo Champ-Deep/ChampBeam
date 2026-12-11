@@ -59,8 +59,8 @@ export const MAX_REFRESH_PER_PASS = 25;
 
 export const CNAME_INSTRUCTIONS =
   "Not reachable yet. Add the CNAME record, wait for DNS to propagate, then " +
-  "refresh (or just wait — we re-check every few minutes).";
-export const PROVISIONING_MESSAGE = "DNS verified. Issuing your SSL certificate — usually under 2 minutes.";
+  "refresh (or just wait, we re-check every few minutes).";
+export const PROVISIONING_MESSAGE = "DNS verified. Issuing your SSL certificate, usually under 2 minutes.";
 
 export type DomainRow = typeof domains.$inferSelect;
 /** The fields the status functions read/write (a full DomainRow satisfies it). */

@@ -34,7 +34,7 @@ from app.db.postgres import Base
 # Role tiers. Super admin (any role ending in "admin") sees the whole org; a
 # leader sees only the reps assigned to them (OrganizationMembership.leader_user_id);
 # a member (rep / account manager) sees only their own activity. The external
-# leads/prospects a rep sends to are not app users — they're the open/click layer.
+# leads/prospects a rep sends to are not app users, they're the open/click layer.
 ROLE_ADMIN = "admin"
 ROLE_SUPER_ADMIN = "super_admin"
 ROLE_LEADER = "leader"
@@ -105,7 +105,7 @@ class OrganizationMembership(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     organization = relationship("Organization", back_populates="memberships")
-    # Two FK paths to users (user_id, leader_user_id) — disambiguate the member.
+    # Two FK paths to users (user_id, leader_user_id), disambiguate the member.
     user = relationship("User", foreign_keys=[user_id], backref="org_memberships")
 
     @property

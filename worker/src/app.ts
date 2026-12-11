@@ -72,11 +72,24 @@ app.onError((err, c) => {
   return withCors(res, requestOrigin(c.var.settings ?? getSettings(c.env), c.req.header("origin"), c.req.url));
 });
 
+/** First path segments the SPA routes in frontend/src/App.tsx answer. Keep in step with that file. */
+const SPA_FIRST_SEGMENTS = new Set([
+  "", "sign-in", "sign-up", "forgot-password", "reset-password", "welcome", "presets", "analytics", "performance",
+  "links", "projects", "campaigns", "files", "pages", "vault", "library", "team", "settings", "admin", "accept-invitation",
+  "index.html",
+]);
+
 app.notFound(async (c) => {
   const path = new URL(c.req.url).pathname;
   const isApi = path === "/api" || path.startsWith("/api/") || path === "/health";
   if (!isApi && !c.var.sharePlane && c.env.ASSETS && (c.req.method === "GET" || c.req.method === "HEAD")) {
-    return c.env.ASSETS.fetch(c.req.raw);
+    const res = await c.env.ASSETS.fetch(c.req.raw);
+    // The SPA answers every path with index.html. For a path no screen of the app owns (a typo,
+    // a deleted page's slug) send the same page with a real 404, so search engines drop it.
+    if (res.status === 200 && !SPA_FIRST_SEGMENTS.has(path.split("/")[1] ?? "") && (res.headers.get("content-type") ?? "").includes("text/html")) {
+      return new Response(res.body, { status: 404, headers: res.headers });
+    }
+    return res;
   }
   return c.json({ detail: "Not Found" }, 404);
 });

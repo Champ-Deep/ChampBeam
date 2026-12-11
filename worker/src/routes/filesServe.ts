@@ -1,6 +1,6 @@
 /**
  * Public serve endpoint for hosted file assets. Port of backend/app/api/files.py
- * — mounted at / (/f/..., /p/...).
+ *, mounted at / (/f/..., /p/...).
  *
  * Routes `GET /f/{code}` and `GET /f/{code}/{slug}` (the slug is purely
  * cosmetic, the short_code is what we look up) plus Beam Pages' `/p/{slug}`.
@@ -61,6 +61,7 @@ import {
   validVisitorId,
 } from "../services/pages";
 import { captureVisit, lastFileViewAt, recordFileViewEvent, scheduleGeoEnrichment } from "../services/utm";
+import { isAutomatedVisit } from "../services/attribution";
 import { formField, isHttps, redirectResponse, starletteCookie } from "./_serveCommon";
 
 export const router = new Hono<AppEnv>({ strict: false });
@@ -84,6 +85,23 @@ const HTML_CSP =
   "base-uri 'self'";
 
 const HTML_SANDBOX = "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox";
+
+// A sandboxed page runs in an opaque origin: it cannot read ChampBeam's cookies, storage or API as
+// the viewer, which is the protection that matters. Inside that box a hosted page can load what a
+// real landing page needs: images, video, fonts, styles and scripts from any https CDN, and forms
+// that post to the owner's own form tool. Unsandboxed pages keep the tight policy above.
+const SANDBOXED_HTML_CSP =
+  "default-src 'self' data: blob: https:; " +
+  "img-src 'self' data: blob: https:; " +
+  "media-src 'self' data: blob: https:; " +
+  "style-src 'self' 'unsafe-inline' https:; " +
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; " +
+  "font-src 'self' data: https:; " +
+  "connect-src 'self' https:; " +
+  "frame-src https:; " +
+  "frame-ancestors 'none'; " +
+  "form-action 'self' https:; " +
+  "base-uri 'self'";
 
 function safeFilename(name: string): string {
   return [...name.replace(/"/g, "").replace(/\n/g, " ")].slice(0, 255).join("");
@@ -109,13 +127,24 @@ function commonHeaders(c: Ctx, asset: FileAsset): Record<string, string> {
     "Cache-Control": "private, max-age=300",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
+    // Hosted files and pages are shares, not ChampBeam's site: keep them out of search results.
+    "X-Robots-Tag": "noindex, nofollow",
   };
   if (asset.kind === FILE_KIND_HTML) {
     // D3: opaque origin for hosted HTML (no allow-same-origin), so a hostile page cannot read gate
     // cookies or call the API as the viewer. Legacy pages (null) are untouched; a stored 0 (the old
     // per-page opt-out) no longer lifts it: the owner is the party the sandbox protects viewers from.
-    const sandboxed = asset.htmlSandbox != null && c.var.settings.htmlSandbox;
-    headers["Content-Security-Policy"] = HTML_CSP + (sandboxed ? "; " + HTML_SANDBOX : "");
+    // On a platform host (the signed-in app origin) every page is sandboxed, legacy ones too:
+    // there an unsandboxed page would run as ChampBeam itself and could read the viewer's session.
+    const host = requestHost(c);
+    const onAppOrigin = c.var.settings.isPlatformHost(host) || host === c.var.settings.platformHost;
+    const sandboxed = c.var.settings.htmlSandbox && (asset.htmlSandbox != null || onAppOrigin);
+    headers["Content-Security-Policy"] = sandboxed ? SANDBOXED_HTML_CSP + "; " + HTML_SANDBOX : HTML_CSP;
+  } else if (/svg|xml/i.test(headers["Content-Type"])) {
+    // SVG and XML can carry script. Served as a top-level document they get no script and an
+    // opaque origin; inside an <img> tag a browser ignores this header, so images still render.
+    headers["Content-Security-Policy"] =
+      "default-src 'none'; img-src 'self' data: blob:; style-src 'unsafe-inline'; font-src data:; frame-ancestors 'none'; sandbox";
   }
   return headers;
 }
@@ -267,7 +296,14 @@ async function serveAsset(c: Ctx, asset: FileAsset, domain: Domain | null): Prom
     if (asset.kind === FILE_KIND_HTML) await ensureStateToken(db, asset);
 
     const visit = captureVisit(c, ip);
+    const automated = isAutomatedVisit({
+      method: c.req.method,
+      userAgent: visit.userAgent,
+      asnOrg: visit.cf.asOrganization,
+      acceptLanguage: c.req.header("accept-language") ?? null,
+    });
     const event = await recordFileViewEvent(db, asset, {
+      countTowardViews: !automated,
       ipAddress: ip,
       userAgent: visit.userAgent,
       referrer: visit.referrer,
@@ -422,7 +458,7 @@ const PageEventsRequest = z.object({
 
 /**
  * Public: the instrumented viewer reports per-page dwell time for a document.
- * No auth — viewers aren't signed in; the file is identified by its short code
+ * No auth, viewers aren't signed in; the file is identified by its short code
  * (+ host namespace), same as the serve path.
  */
 router.post("/f/:short_code/page-events", async (c) => {

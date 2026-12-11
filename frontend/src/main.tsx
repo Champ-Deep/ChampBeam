@@ -14,8 +14,10 @@ import './components/org/org.css'
 
 const hostname = window.location.hostname
 if (hostname === 'lakeb2b.com' || hostname.endsWith('.lakeb2b.com')) {
-  document.querySelector('link[rel="icon"]')?.setAttribute('href', '/lakeb2b-favicon.svg')
-  document.title = document.title.replace(/^Champbeam/, 'LakeB2B Share')
+  document.querySelector('link[rel="icon"][type="image/svg+xml"]')?.setAttribute('href', '/lakeb2b-favicon.svg')
+  document.querySelector('link[rel="icon"][sizes]')?.setAttribute('href', '/lakeb2b-favicon.ico')
+  document.querySelector('link[rel="apple-touch-icon"]')?.remove()
+  document.title = 'LakeB2B Share'
 }
 
 // Theme the document before React mounts so the first paint is correct.

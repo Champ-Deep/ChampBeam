@@ -46,7 +46,8 @@ it("a removed member cannot re-enable their link on the org's domain", async () 
   expect((await q("SELECT domain_id FROM link_clicks WHERE id = ?", g.link_id))!.domain_id).toBe(s.d.id);
   expect((await api(`/api/v1/utm/links/${g.link_id}/access`, { method: "PUT", json: { revoked: true }, headers: s.rep.headers })).status).toBe(200);
   await s.revoke();
-  expect((await api(`/api/v1/utm/links/${g.link_id}/access`, { method: "PUT", json: { revoked: false }, headers: s.rep.headers })).status).toBe(403);
+  // Refused: 404 (the org's link left a former member's workspace) or 403 (domain rule).
+  expect([403, 404]).toContain((await api(`/api/v1/utm/links/${g.link_id}/access`, { method: "PUT", json: { revoked: false }, headers: s.rep.headers })).status);
   expect((await q("SELECT revoked_at FROM link_clicks WHERE id = ?", g.link_id))!.revoked_at).not.toBeNull();
 });
 

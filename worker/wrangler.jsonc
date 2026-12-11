@@ -6,8 +6,8 @@
 //                                                         ../frontend/dist)
 //
 // Bindings:
-//   DB     D1 (SQLite) — replaces Postgres. Schema lives in ./migrations.
-//   FILES  R2 bucket   — replaces Mongo GridFS / local disk / S3 for file bytes.
+//   DB     D1 (SQLite), replaces Postgres. Schema lives in ./migrations.
+//   FILES  R2 bucket, replaces Mongo GridFS / local disk / S3 for file bytes.
 //   ASSETS static assets (the built frontend).
 // Cron replaces the in-process background loops of the Python app.
 //

@@ -1,7 +1,7 @@
 /**
  * Drizzle schema for D1. Mirrors migrations/0001_init.sql exactly (the SQL file
  * is the source of truth for DDL; this file gives typed queries). Ported from
- * backend/app/models/*.py — column names are identical so data migrates 1:1.
+ * backend/app/models/*.py, column names are identical so data migrates 1:1.
  *
  * Conventions: ids are TEXT UUIDs (crypto.randomUUID), timestamps are ISO-8601
  * UTC TEXT ("...Z", see lib/time.ts), booleans are 0/1, JSON is TEXT.
@@ -216,6 +216,8 @@ export const linkClicks = sqliteTable("link_clicks", {
     .references(() => users.id, { onDelete: "cascade" }),
   domainId: text("domain_id").references(() => domains.id, { onDelete: "set null" }),
   shortCode: text("short_code"),
+  /** User-chosen readable name, served on /s/{alias} and /r/{alias} (migration 0014). */
+  alias: text("alias"),
   projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
   projectName: text("project_name"),
   originalUrl: text("original_url").notNull(),

@@ -1,0 +1,5 @@
+# Shared files, hosted pages and short links send X-Robots-Tag: noindex, so they stay
+# crawlable (the header has to be seen) but never appear in search results.
+User-agent: *
+Disallow: /api/
+Sitemap: https://champbeam.com/sitemap.xml
