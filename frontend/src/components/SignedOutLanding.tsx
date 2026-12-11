@@ -101,9 +101,15 @@ function Headline({ lines, reduced }: { lines: string[]; reduced: boolean | null
   return <h1 className="lp-h1">{lines.map((l, i) => <span key={l} className="lp-h1-line"><motion.span initial={reduced ? false : { y: '105%' }} animate={{ y: 0 }} transition={{ duration: 0.7, delay: 0.08 + i * 0.09, ease: [0.16, 1, 0.3, 1] }}>{l}</motion.span></span>)}</h1>;
 }
 
-/** Direction A, the default: the product talking. Headline left, live activity right. */
+/** Direction A, the default (Champ, 11 Dec: live activity, with the globe kept on the left).
+ *  Left: the globe with links travelling between cities and the live feed of opens landing on it.
+ *  Right: headline, copy and the ways in. On phones the copy comes first. */
 function HeroLive({ reduced }: { reduced: boolean | null }) {
-  return <section className="lp-hero lp-hero-live" aria-labelledby="lp-hero-title">
+  return <section className="lp-hero lp-hero-live lp-hero-split" aria-labelledby="lp-hero-title">
+    <div className="lp-hero-visual lp-hero-globe-live">
+      <div className="lp-hero-globe-wrap"><BeamGlobe /></div>
+      <LiveShareCard className="lp-live-over" />
+    </div>
     <div className="lp-hero-copy">
       <p className="lp-eyebrow">Files, pages and links</p>
       <div id="lp-hero-title"><Headline reduced={reduced} lines={['Share it.', 'See who', 'opens it.']} /></div>
@@ -111,7 +117,6 @@ function HeroLive({ reduced }: { reduced: boolean | null }) {
       <Ctas />
       <ul className="lp-proofs">{proofs.map(({ Icon, text }) => <li key={text}><Icon size={16} aria-hidden="true" />{text}</li>)}</ul>
     </div>
-    <div className="lp-hero-visual"><LiveShareCard /></div>
   </section>;
 }
 
@@ -174,7 +179,7 @@ export function SignedOutLanding() {
           <h2 id="lp-trust-heading">Count people, not scanners.</h2>
           <p>Counts you can take to a pipeline review without an asterisk.</p>
         </div>
-        {look === 'globe' ? <div className="lp-trust-card"><LiveShareCard /></div> : <div className="lp-globe" aria-hidden="true"><BeamGlobe /></div>}
+        {look === 'editorial' ? <div className="lp-globe" aria-hidden="true"><BeamGlobe /></div> : <div className="lp-trust-card"><LiveShareCard /></div>}
       </div>
       <div className="lp-trust-grid">{trust.map(({ Icon, title, copy }, i) => <motion.article key={title} onPointerMove={spotlight} className="lp-spot" initial={false} whileInView={reduced ? undefined : { opacity: [0, 1], y: [18, 0] }} viewport={{ once: true, amount: 0.3 }} transition={{ duration: 0.5, delay: i * 0.06 }}>
         <Icon size={22} aria-hidden="true" /><h3>{title}</h3><p>{copy}</p>

@@ -34,6 +34,11 @@
 .lp-hero-globe-stage figure { margin:0; }
 .lp-hero-globe-stage figcaption { margin-top:8px; }
 .lp-trust-card { justify-self:end; width:100%; max-width:460px; }
+.lp-hero-split { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+.lp-hero-globe-live { position:relative; display:block; justify-self:start; width:100%; max-width:700px; padding-bottom:clamp(120px,12vw,180px); }
+.lp-hero-globe-wrap figure { margin:0; }
+.lp-hero-globe-wrap figcaption { text-align:left; }
+.lp-live-over { position:absolute; right:0; bottom:0; width:min(400px,72%); }
 .lp-hero-editorial .lp-h1 { font-size:clamp(48px,9.6vw,184px); }
 .lp-hero-row { display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:24px 48px; }
 .lp-hero-row .lp-ctas { margin-top:0; }
@@ -163,6 +168,9 @@
   .lp-trust-intro { grid-template-columns:minmax(0,1fr); }
   .lp-globe { justify-self:start; max-width:320px; }
   .lp-hero-globe-stage { justify-self:center; max-width:520px; }
+  .lp-hero-split .lp-hero-copy { order:-1; }
+  .lp-hero-globe-live { justify-self:center; max-width:560px; padding-bottom:0; }
+  .lp-live-over { position:relative; width:100%; margin-top:-48px; }
   .lp-trust-card { justify-self:start; }
   .lp-live-float { position:relative; right:auto; bottom:auto; width:100%; margin-top:20px; }
   .beam-product-layout { grid-template-columns:170px minmax(0,1fr); gap:16px; }
