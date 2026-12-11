@@ -7,12 +7,12 @@
  * write/admin operations are gated by the org role.
  */
 import { Hono } from "hono";
-import { and, count, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { AppEnv, Settings } from "../env";
 import { requireOrgAdmin, requireOrgMember } from "../auth/security";
 import { assertCanShare } from "../services/domains";
-import type { Db } from "../db/client";
+import { chunk, type Db } from "../db/client";
 import {
   CONTENT_KIND_FILE,
   CONTENT_KIND_LINK,
@@ -87,23 +87,6 @@ async function getOrgContent(db: Db, contentId: string, orgUuid: string): Promis
   return content;
 }
 
-async function opensForShare(db: Db, share: ContentShare): Promise<number> {
-  let where;
-  if (share.linkId) where = eq(clickEvents.linkId, share.linkId);
-  else if (share.fileId) where = eq(clickEvents.fileId, share.fileId);
-  else return 0;
-  const row = await db.select({ n: count(clickEvents.id) }).from(clickEvents).where(where).get();
-  return Number(row?.n ?? 0);
-}
-
-async function hostnameForShare(db: Db, settings: Settings, share: ContentShare): Promise<string> {
-  if (share.domainId) {
-    const row = await db.select({ hostname: domains.hostname }).from(domains).where(eq(domains.id, share.domainId)).get();
-    if (row?.hostname) return row.hostname;
-  }
-  return platformHost(settings);
-}
-
 function contentResponse(content: Content, shareCount: number, myShare: MyShare | null) {
   return {
     id: content.id,
@@ -132,19 +115,43 @@ async function shareCount(db: Db, contentId: string): Promise<number> {
   return Number(row?.n ?? 0);
 }
 
-async function buildMyShare(db: Db, settings: Settings, share: ContentShare): Promise<MyShare> {
-  const link = share.linkId
-    ? ((await db.select().from(linkClicks).where(eq(linkClicks.id, share.linkId)).get()) ?? null)
-    : null;
-  const file = share.fileId
-    ? ((await db.select().from(fileAssets).where(eq(fileAssets.id, share.fileId)).get()) ?? null)
-    : null;
-  const hostname = await hostnameForShare(db, settings, share);
-  return {
-    share_id: share.id,
-    share_url: buildShareUrl(settings, { link, file, hostname }),
-    opens: await opensForShare(db, share),
-  };
+/** my_share for each share, in order, with a fixed number of reads per 90 shares (not 4 per share). */
+async function buildMyShares(db: Db, settings: Settings, shares: ContentShare[]): Promise<MyShare[]> {
+  const out: MyShare[] = [];
+  for (const part of chunk(shares)) {
+    const ids = (pick: (s: ContentShare) => string | null) => [...new Set(part.map(pick).filter((x): x is string => !!x))];
+    const linkIds = ids((s) => s.linkId);
+    // Opens count by link when the share has one, else by file (same rule as before).
+    const fileIds = ids((s) => (s.linkId ? null : s.fileId));
+    const domainIds = ids((s) => s.domainId);
+    const [links, files, hosts, linkOpens, fileOpens] = await Promise.all([
+      linkIds.length ? db.select().from(linkClicks).where(inArray(linkClicks.id, linkIds)).all() : [],
+      ids((s) => s.fileId).length ? db.select().from(fileAssets).where(inArray(fileAssets.id, ids((s) => s.fileId))).all() : [],
+      domainIds.length
+        ? db.select({ id: domains.id, hostname: domains.hostname }).from(domains).where(inArray(domains.id, domainIds)).all()
+        : [],
+      linkIds.length
+        ? db.select({ id: clickEvents.linkId, n: count(clickEvents.id) }).from(clickEvents).where(inArray(clickEvents.linkId, linkIds)).groupBy(clickEvents.linkId).all()
+        : [],
+      fileIds.length
+        ? db.select({ id: clickEvents.fileId, n: count(clickEvents.id) }).from(clickEvents).where(inArray(clickEvents.fileId, fileIds)).groupBy(clickEvents.fileId).all()
+        : [],
+    ]);
+    const find = <T extends { id: string | null }>(rows: T[], id: string | null) => (id ? rows.find((r) => r.id === id) : undefined);
+    for (const share of part) {
+      const opens = share.linkId ? find(linkOpens, share.linkId) : find(fileOpens, share.fileId);
+      out.push({
+        share_id: share.id,
+        share_url: buildShareUrl(settings, {
+          link: find(links, share.linkId) ?? null,
+          file: find(files, share.fileId) ?? null,
+          hostname: find(hosts, share.domainId)?.hostname || platformHost(settings),
+        }),
+        opens: Number(opens?.n ?? 0),
+      });
+    }
+  }
+  return out;
 }
 
 // ============================================================================
@@ -163,19 +170,27 @@ router.get("/", async (c) => {
     .orderBy(desc(contentItems.createdAt))
     .all();
 
-  const out = [];
-  for (const ct of rows) {
-    const mine = await db
-      .select()
+  // Share counts and the caller's own shares in grouped reads, joined on the org, not per item.
+  const [counts, mineRows] = await Promise.all([
+    db
+      .select({ id: contentShares.contentId, n: count(contentShares.id) })
       .from(contentShares)
-      .where(and(eq(contentShares.contentId, ct.id), eq(contentShares.sharedByUserId, user.userId)))
-      .limit(1)
-      .get();
-    out.push(
-      contentResponse(ct, await shareCount(db, ct.id), mine ? await buildMyShare(db, c.var.settings, mine) : null),
-    );
-  }
-  return c.json(out);
+      .innerJoin(contentItems, eq(contentItems.id, contentShares.contentId))
+      .where(and(eq(contentItems.organizationId, orgUuid), eq(contentItems.isArchived, false)))
+      .groupBy(contentShares.contentId)
+      .all(),
+    db
+      .select({ share: contentShares })
+      .from(contentShares)
+      .innerJoin(contentItems, eq(contentItems.id, contentShares.contentId))
+      .where(and(eq(contentItems.organizationId, orgUuid), eq(contentItems.isArchived, false), eq(contentShares.sharedByUserId, user.userId)))
+      .all(),
+  ]);
+  const mine = new Map<string, ContentShare>();
+  for (const { share } of mineRows) if (!mine.has(share.contentId)) mine.set(share.contentId, share);
+  const shares = [...mine.values()];
+  const built = new Map((await buildMyShares(db, c.var.settings, shares)).map((m, i) => [shares[i].contentId, m]));
+  return c.json(rows.map((ct) => contentResponse(ct, Number(counts.find((r) => r.id === ct.id)?.n ?? 0), built.get(ct.id) ?? null)));
 });
 
 /** Add an item to the library (admin only). */
@@ -335,9 +350,6 @@ router.get("/mine/shares", async (c) => {
     .where(and(eq(contentItems.organizationId, orgUuid), eq(contentShares.sharedByUserId, user.userId)))
     .orderBy(desc(contentShares.createdAt))
     .all();
-  const out = [];
-  for (const { content, share } of rows) {
-    out.push(contentResponse(content, 0, await buildMyShare(db, c.var.settings, share)));
-  }
-  return c.json(out);
+  const built = await buildMyShares(db, c.var.settings, rows.map((r) => r.share));
+  return c.json(rows.map(({ content }, i) => contentResponse(content, 0, built[i])));
 });
