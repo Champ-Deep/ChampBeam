@@ -1,5 +1,7 @@
 """Explicit local response fixtures. No production access or recovery claims."""
 import importlib.util
+import os
+import sys
 import json
 import re
 from pathlib import Path
@@ -9,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / '.verify' / 't_e3120ef6'
 OUT.mkdir(parents=True, exist_ok=True)
 BASE = 'http://127.0.0.1:3198'
-spec = importlib.util.spec_from_file_location('audit', '/Users/deep/champ-skills/design/skills/visual-verify/scripts/audit.py')
+spec = importlib.util.spec_from_file_location('audit', os.environ.get('VISUAL_VERIFY_AUDIT') or sys.exit('Set VISUAL_VERIFY_AUDIT to the path of the visual-verify audit.py'))
 audit = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(audit)
 # Normalize browser color spaces and exclude closed details in the local audit.

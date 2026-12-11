@@ -2,7 +2,7 @@
 Identity is a Clerk stand-in with test-key JWTs. Nothing here touches production, DNS, email or deployment.
 Run: python3 frontend/qa/live/live_ui.py   (after qa/live/reset.sh and starting worker + vite, see reset.sh)
 """
-import importlib.util, json, re, subprocess, sys, time, traceback
+import importlib.util, json, os, re, subprocess, sys, time, traceback
 from pathlib import Path
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright, expect
@@ -13,7 +13,7 @@ SHOTS = OUT / 'shots'
 SHOTS.mkdir(parents=True, exist_ok=True)
 APP = 'http://127.0.0.1:3300'
 SHARE = 'http://localhost:8799'
-spec = importlib.util.spec_from_file_location('audit', '/Users/deep/champ-skills/design/skills/visual-verify/scripts/audit.py')
+spec = importlib.util.spec_from_file_location('audit', os.environ.get('VISUAL_VERIFY_AUDIT') or sys.exit('Set VISUAL_VERIFY_AUDIT to the path of the visual-verify audit.py'))
 audit = importlib.util.module_from_spec(spec); spec.loader.exec_module(audit)
 # Same corrected probe the sibling lanes proved: canvas colour parsing for oklch, and skip closed details.
 probe = audit.PROBE.replace("const r = el.getBoundingClientRect();\n    if", "if (!el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) return false;\n    const r = el.getBoundingClientRect();\n    if", 1)

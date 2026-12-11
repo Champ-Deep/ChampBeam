@@ -1,5 +1,7 @@
 """Local fixtures only. Run the QA Vite config on 3198 before this script."""
 import importlib.util
+import os
+import sys
 import json
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
@@ -7,7 +9,7 @@ from playwright.sync_api import sync_playwright, expect
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / '.verify' / 'states'
 OUT.mkdir(parents=True, exist_ok=True)
-spec = importlib.util.spec_from_file_location('audit', '/Users/deep/champ-skills/design/skills/visual-verify/scripts/audit.py')
+spec = importlib.util.spec_from_file_location('audit', os.environ.get('VISUAL_VERIFY_AUDIT') or sys.exit('Set VISUAL_VERIFY_AUDIT to the path of the visual-verify audit.py'))
 audit = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(audit)
 checks, results, errors = [], [], []

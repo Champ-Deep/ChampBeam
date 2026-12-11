@@ -2,12 +2,10 @@
 // Cloudflare for SaaS setup for the champbeam.com zone. Dry run by default; --apply writes.
 //   node scripts/setup_saas.mjs           show what would change (read-only API calls)
 //   node scripts/setup_saas.mjs --apply   create the records and set the fallback origin
-// Token: ~/.hermes/secrets/cf-champbeam-token (mode 600). Never printed. Needs, on the zone:
+// Token: the file named by CF_TOKEN_FILE (required, mode 600, kept outside any repo). Never printed. Needs, on the zone:
 //   Zone:Read, DNS:Edit, SSL and Certificates:Edit (Custom Hostnames).
 // Idempotent: existing records are left alone, a mismatching record aborts instead of overwriting.
 import { readFileSync, statSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
 
 const ZONE_NAME = "champbeam.com";
 const ACCOUNT_ID = "ae03bce34fb2cd34756be0003196572f";
@@ -16,7 +14,11 @@ const CNAME = `cname.${ZONE_NAME}`;
 const apply = process.argv.includes("--apply");
 const API = process.env.CF_API_BASE ?? "https://api.cloudflare.com/client/v4"; // override is for the mock test
 
-const tokenPath = process.env.CF_TOKEN_FILE ?? join(homedir(), ".hermes/secrets/cf-champbeam-token");
+const tokenPath = process.env.CF_TOKEN_FILE;
+if (!tokenPath) {
+  console.error("BLOCKED: set CF_TOKEN_FILE to the token file (mode 600, outside any repo)");
+  process.exit(2);
+}
 let token;
 try {
   if ((statSync(tokenPath).mode & 0o077) !== 0) throw new Error(`${tokenPath} must be mode 600`);

@@ -50,6 +50,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 EM = chr(0x2014)
 EN = chr(0x2013)
 SECTION = chr(0xA7)
+# Built from pieces so this file does not match its own grep.
+PRIVATE_PATH = re.compile(r"\." + "her" + "mes" + "|" + "/Us" + "ers/")
 
 DEFAULTS = {
     "rules": {
@@ -421,6 +423,9 @@ def check_rules(path, text, wanted, cfg, new_file):
         if on.get("section_sign") and SECTION in line and ext in PAGE_EXT and not is_test and not is_comment(line, ext):
             out.append(Finding("no-section-sign", path, i,
                 "Section sign found. Champ reads '%s 01' style tags as AI-generated. Number sections plainly or drop the tag." % SECTION))
+        if PRIVATE_PATH.search(line):
+            out.append(Finding("no-private-paths", path, i,
+                "A home directory or private tooling path. This repo is public: write 'a file outside any repo' or read the path from an env var with no default."))
 
     if ext in STYLE_EXT and not is_test:
         out += style_rules(path, text, lines, wanted, cfg)
@@ -1163,6 +1168,9 @@ SAMPLES = [
     ("full-width-page", "l.css", "main { max-width: 760px; margin: 0 auto; }", "main { max-width: none; padding: 0 4vw; }"),
     ("full-width-page", "m.html", '<main class="max-w-3xl mx-auto">', '<main class="w-full px-8">'),
     ("no-slop-words", "n.md", "We leverage data to delve deeper.", "We use data to look closer."),
+    ("no-private-paths", "setup.mjs", 'const f = "/Us' + 'ers/someone/.her' + 'mes/secrets/token";',
+     "const f = process.env.CF_TOKEN_FILE;"),
+    ("no-private-paths", "notes.md", "Saved at ~/.her" + "mes/secrets/key.", "Saved in a file outside any repo."),
     ("deploy-only-cloudflare", "deploy.sh", "railway up --service api", "npx wrangler deploy"),
     ("vary-button-motion", "ad.html",
      '<a class="btn" data-mk="magnetic">Book</a>\n<a class="btn" data-mk="magnetic">Pricing</a>\n<button data-mk="magnetic">Send</button>',

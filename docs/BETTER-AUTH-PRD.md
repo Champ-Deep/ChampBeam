@@ -177,7 +177,7 @@ default, printed before anything runs, even a dry run reads it) and so is `--out
 5. `drop`: no `account` row, and `is_active = 0` if the row exists. Nothing is deleted.
 6. Output: counts as JSON (`approved, matched_by_clerk_id, matched_by_email, created, duplicate,
    credential_imported, oauth_linked, no_credential, dropped, members_added`) and a per-user report
-   at `~/.hermes/secrets/import-report-<env>.csv` (no hashes in it).
+   in a file outside any repo (`import-report-<env>.csv`) (no hashes in it).
 
 Users with no importable credential (email-code-only, or a non-bcrypt hasher) can sign in through a
 magic link or reset only if D2 = Resend. Otherwise they are listed for Deep. Everyone signs in once
@@ -243,13 +243,13 @@ every region:
   or fewer each, $0, fastest (keys only). C: Clerk plus the Enhanced B2B add-on, $85/mo annual or
   $100/mo. Not offered: Pro at $20, because it does not lift the cap.
 - D2 email sender. **A (rec)**: Resend free (3,000 emails a month, 100 a day). This needs DNS records
-  on a sending subdomain and a key saved to `~/.hermes/secrets/resend.key`. B: no email at launch;
+  on a sending subdomain and a key saved in a file outside any repo. B: no email at launch;
   email-code-only users cannot sign in until it is added.
 - D3 bridge. **A (rec)**: set Clerk free keys now only if people need Cloudflare sign-in before
   Better Auth ships. B: no bridge.
 - D4 OAuth apps, only if the triage shows Google/Microsoft users: someone with access creates a
   Google OAuth client and/or a Microsoft Entra app with redirect `https://<app host>/api/auth/callback/<google|microsoft>`
-  and saves the client id and secret under `~/.hermes/secrets/`.
+  and saves the client id and secret in files outside any repo.
 
 ## 10. Cost
 
