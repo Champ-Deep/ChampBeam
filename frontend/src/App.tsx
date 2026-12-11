@@ -1,13 +1,16 @@
 import { lazy, Suspense } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from './lib/authClient';
-import { ForgotPasswordPage, ResetPasswordPage, SignInPage, SignUpPage } from './pages/AuthPages';
 import { AnnouncementBanner } from './components/AnnouncementBanner';
 import { Navigation } from './components/layout/Navigation';
 import { Sidebar } from './components/layout/Sidebar';
 import { AssistantLauncher } from './components/AssistantDrawer';
 
 // Route-level split: every page but auth loads on first visit. Home is split too: its composer and landing pull in motion (about 570 kB of source).
+const SignInPage = lazy(() => import('./pages/AuthPages').then((m) => ({ default: m.SignInPage })));
+const SignUpPage = lazy(() => import('./pages/AuthPages').then((m) => ({ default: m.SignUpPage })));
+const ForgotPasswordPage = lazy(() => import('./pages/AuthPages').then((m) => ({ default: m.ForgotPasswordPage })));
+const ResetPasswordPage = lazy(() => import('./pages/AuthPages').then((m) => ({ default: m.ResetPasswordPage })));
 const HomePage = lazy(() => import('./pages/HomePage').then((m) => ({ default: m.HomePage })));
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })));
 const LinksPage = lazy(() => import('./pages/LinksPage').then((m) => ({ default: m.LinksPage })));
@@ -75,10 +78,10 @@ export default function App() {
     <div className="min-h-screen" style={{ background: 'var(--cb-bg)' }}>
       <AnnouncementBanner />
       <Routes>
-        <Route path="/sign-in/*" element={<SignInPage />} />
-        <Route path="/sign-up/*" element={<SignUpPage />} />
-        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/sign-in/*" element={<Suspense fallback={<p role="status">Loading…</p>}><SignInPage /></Suspense>} />
+        <Route path="/sign-up/*" element={<Suspense fallback={<p role="status">Loading…</p>}><SignUpPage /></Suspense>} />
+        <Route path="/forgot-password" element={<Suspense fallback={<p role="status">Loading…</p>}><ForgotPasswordPage /></Suspense>} />
+        <Route path="/reset-password" element={<Suspense fallback={<p role="status">Loading…</p>}><ResetPasswordPage /></Suspense>} />
         <Route path="*" element={
           <Chrome>
             <Suspense fallback={<p role="status">Loading…</p>}>
