@@ -51,6 +51,9 @@ button[aria-label="Open menu"], button[aria-label="Close menu"] { min-width: 44p
 .cb-actions { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin:16px 0; }
 .cb-actions .cb-action { background:var(--cb-ink); color:var(--cb-surface); padding:10px 16px; border-radius:6px; text-decoration:none; }
 .cb-result { padding-top:20px; margin-top:24px; border-top:1px solid var(--cb-border); overflow-wrap:anywhere; }
+.cb-blossom-qr { margin:20px 0 0; width:min(100%, 260px); }
+.cb-blossom-qr-stage { aspect-ratio:1 / 1; width:100%; }
+.cb-blossom-qr figcaption { margin-top:8px; font-size:14px; line-height:1.5; color:var(--cb-muted, inherit); }
 .cb-recents { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:20px; }
 .cb-recents > div { min-width:0; }
 .cb-recent-card { background:var(--cb-surface); border:1px solid var(--cb-border); border-radius:16px; overflow:hidden; box-shadow:0 1px 2px rgb(36 28 20 / 4%); transition:box-shadow .2s, border-color .2s; }

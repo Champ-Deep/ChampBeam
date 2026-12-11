@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Button, QrButton } from './ui';
@@ -12,6 +12,9 @@ import { PAGE_CAP_MB, UPLOAD_CAPS_MB, UPLOAD_HINT } from '../config/uploadLimits
 import { formatBytes } from '../lib/format';
 
 import { ComposerInput, IntentControl } from './ComposerControls';
+
+// The voxel tree QR is a separate chunk, so the composer itself stays light until a result exists.
+const BlossomQr = lazy(() => import('./BlossomQr'));
 const KINDS: Record<string, keyof typeof UPLOAD_CAPS_MB> = { 'text/html': 'html', 'application/pdf': 'pdf', 'image/jpeg': 'image', 'image/png': 'image', 'image/webp': 'image', 'image/gif': 'image', 'image/avif': 'image', 'image/svg+xml': 'image', 'video/mp4': 'video', 'video/webm': 'video', 'video/quicktime': 'video' };
 
 /** Preview the address the API will hand out, with the slug the user is editing. */
@@ -157,6 +160,6 @@ export function ShareComposer() {
     </fieldset>
     {busy && <p role="status">Uploading and publishing{progress ? `: ${progress}%` : '…'}</p>}
     {error && <p role="alert">{error}</p>}
-    {result && <div className="cb-result" role="status"><h3>{result.kind === 'page' ? 'Page published' : 'Download ready'}</h3><a href={result.url} target="_blank" rel="noreferrer">{result.url}</a><div className="cb-actions"><Button onClick={() => { void (async () => { try { await navigator.clipboard.writeText(result.url); setCopied(true); setError(''); } catch { setError('Clipboard unavailable. Select the address above and copy it manually.'); } })(); }}>{copied ? 'Address copied' : 'Copy address'}</Button><QrButton value={result.url} withLabel /><Link to={result.kind === 'page' ? '/pages' : '/files'}>Open {result.kind === 'page' ? 'Pages' : 'Files'}</Link><Link to={`/${result.kind === 'page' ? 'pages' : 'files'}/${result.id}/analytics`}>View analytics</Link></div></div>}
+    {result && <div className="cb-result" role="status"><h3>{result.kind === 'page' ? 'Page published' : 'Download ready'}</h3><a href={result.url} target="_blank" rel="noreferrer">{result.url}</a><div className="cb-actions"><Button onClick={() => { void (async () => { try { await navigator.clipboard.writeText(result.url); setCopied(true); setError(''); } catch { setError('Clipboard unavailable. Select the address above and copy it manually.'); } })(); }}>{copied ? 'Address copied' : 'Copy address'}</Button><QrButton value={result.url} withLabel /><Link to={result.kind === 'page' ? '/pages' : '/files'}>Open {result.kind === 'page' ? 'Pages' : 'Files'}</Link><Link to={`/${result.kind === 'page' ? 'pages' : 'files'}/${result.id}/analytics`}>View analytics</Link></div><Suspense fallback={null}><BlossomQr value={result.url} /></Suspense></div>}
   </section>;
 }
