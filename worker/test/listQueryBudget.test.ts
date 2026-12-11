@@ -76,9 +76,7 @@ const CASES: [string, string, Seed][] = [
   }],
 ];
 
-// shortcut: alerts read the asset and the topics (2 reads, each alert has its own visitor set) row by row,
-// capped by ?limit (default 20, max 100). Upgrade by batching alertAsset/alertTopics when the cap grows.
-const PER_ROW_ALLOWANCE: Record<string, number> = { "forward alerts": 2 };
+const PER_ROW_ALLOWANCE: Record<string, number> = {};
 
 // Values the batched reads must keep, checked on the 6-row list (they pass on the per-row code too).
 const CHECKS: Record<string, (items: any[], s: Session) => Promise<void>> = {

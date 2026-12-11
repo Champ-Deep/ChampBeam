@@ -16,7 +16,7 @@ import { parseQuery } from "../lib/validate";
 import { completeJob } from "../services/agentJobs";
 import { AssistantError } from "../services/assistant";
 import {
-  PRIVACY_REJECT, alertAsset, alertCities, alertTopics, alertVisitors, checkDraft, followupContext, followupMessages, senderNotes,
+  PRIVACY_REJECT, type Topic, alertAssets, alertCities, alertTopicsMany, alertVisitors, checkDraft, followupContext, followupMessages, senderNotes,
 } from "../services/forwardAlerts";
 import { normUuid } from "./_utmHelpers";
 
@@ -36,8 +36,7 @@ async function ownAlert(c: Ctx, userId: string): Promise<Row> {
 const draftOf = (a: Row) =>
   a.draft_body ? { subject: a.draft_subject, body: a.draft_body, model: a.draft_model, created_at: a.draft_created_at } : null;
 
-async function present(c: Ctx, a: Row) {
-  const [asset, topics] = await Promise.all([alertAsset(c, a), alertTopics(c.env.DB, a)]);
+function present(a: Row, asset: unknown, topics: Topic[] = []) {
   return {
     id: a.id, asset, reason: a.reason, cities: alertCities(a), visitors: alertVisitors(a).length, company_name: a.company_name ?? null,
     detected_at: a.detected_at, seen_at: a.seen_at ?? null, dismissed_at: a.dismissed_at ?? null, draft: draftOf(a),
@@ -53,7 +52,9 @@ router.get("/forwards", async (c) => {
     c.env.DB.prepare(`SELECT * FROM forward_alerts WHERE user_id = ? ${open} ORDER BY detected_at DESC, id DESC LIMIT ?`).bind(user.userId, q.limit).all<Row>(),
     c.env.DB.prepare("SELECT COUNT(*) AS n FROM forward_alerts WHERE user_id = ? AND dismissed_at IS NULL AND seen_at IS NULL").bind(user.userId).first<Row>(),
   ]);
-  return c.json({ alerts: await Promise.all((rows.results ?? []).map((a) => present(c, a))), unread: Number(unread?.n ?? 0) });
+  const alerts = rows.results ?? [];
+  const [assets, topics] = await Promise.all([alertAssets(c, alerts), alertTopicsMany(c.env.DB, alerts)]);
+  return c.json({ alerts: alerts.map((a) => present(a, assets.get(a.id), topics.get(a.id))), unread: Number(unread?.n ?? 0) });
 });
 
 for (const [path, col] of [["seen", "seen_at"], ["dismiss", "dismissed_at"]] as const) {

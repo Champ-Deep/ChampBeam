@@ -183,38 +183,77 @@ export const alertVisitors = (alert: Row) => parseList(alert.visitor_ids);
 /** Same title rule as routes/pages.ts titleFromFilename. */
 const pageTitle = (filename: string) => filename.replace(/\.html?$/i, "").replace(/-/g, " ") || "Untitled page";
 
+type Asset = { type: "link" | "file"; id: string; title: string; url: string };
+
 /** The asset an alert points at, title and URL built the way routes/journeys.ts:93-95 builds them. */
-export async function alertAsset(c: Ctx, alert: Row): Promise<{ type: "link" | "file"; id: string; title: string; url: string }> {
-  const type = alert.asset_type as "link" | "file";
-  const [x] = await all(
-    c.env.DB,
-    type === "link"
-      ? "SELECT anchor_text, original_url, short_code, domain_id FROM link_clicks WHERE id = ? AND user_id = ?"
-      : "SELECT filename, short_code, domain_id FROM file_assets WHERE id = ? AND user_id = ? AND status != 'deleted'",
-    alert.asset_id, alert.user_id,
-  );
-  if (!x) return { type, id: alert.asset_id, title: type === "link" ? "Deleted link" : "Deleted file", url: "" };
-  const host = (await domainHosts(c, [x.domain_id])).get(x.domain_id);
-  return type === "link"
-    ? { type, id: alert.asset_id, title: x.anchor_text || x.original_url, url: buildRedirectUrl(c, x.short_code, host) ?? "" }
-    : {
-        type, id: alert.asset_id, title: x.filename,
-        url: buildShareUrl(c.var.settings, { file: { shortCode: x.short_code, filename: x.filename }, hostname: host }),
-      };
+export async function alertAsset(c: Ctx, alert: Row): Promise<Asset> {
+  return (await alertAssets(c, [alert])).get(alert.id)!;
+}
+
+/** alertAsset for many alerts of one owner: one read per asset type plus one domain read. */
+export async function alertAssets(c: Ctx, alerts: Row[]): Promise<Map<string, Asset>> {
+  const ids = (type: string) => JSON.stringify(alerts.filter((a) => a.asset_type === type).map((a) => a.asset_id));
+  const userId = alerts[0]?.user_id;
+  const [links, files] = alerts.length
+    ? await Promise.all([
+        all(c.env.DB, "SELECT id, anchor_text, original_url, short_code, domain_id FROM link_clicks WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))", userId, ids("link")),
+        all(c.env.DB, "SELECT id, filename, short_code, domain_id FROM file_assets WHERE user_id = ? AND status != 'deleted' AND id IN (SELECT value FROM json_each(?))", userId, ids("file")),
+      ])
+    : [[], []];
+  const byId = { link: new Map(links.map((x) => [x.id, x])), file: new Map(files.map((x) => [x.id, x])) };
+  const hosts = await domainHosts(c, [...links, ...files].map((x) => x.domain_id));
+  const out = new Map<string, Asset>();
+  for (const alert of alerts) {
+    const type = alert.asset_type as "link" | "file";
+    const x = alert.user_id === userId ? byId[type]?.get(alert.asset_id) : undefined;
+    const host = x && hosts.get(x.domain_id);
+    out.set(
+      alert.id,
+      !x
+        ? { type, id: alert.asset_id, title: type === "link" ? "Deleted link" : "Deleted file", url: "" }
+        : type === "link"
+          ? { type, id: alert.asset_id, title: x.anchor_text || x.original_url, url: buildRedirectUrl(c, x.short_code, host) ?? "" }
+          : {
+              type, id: alert.asset_id, title: x.filename,
+              url: buildShareUrl(c.var.settings, { file: { shortCode: x.short_code, filename: x.filename }, hostname: host }),
+            },
+    );
+  }
+  return out;
 }
 
 /** Up to 3 of the owner's HTML Pages the alert's visitors spent 10s+ on in the last 30 days, most dwell first. */
 export async function alertTopics(db: D1Database, alert: Row, now: Date = new Date()): Promise<Topic[]> {
+  return (await alertTopicsMany(db, [alert], now)).get(alert.id) ?? [];
+}
+
+/** alertTopics for many alerts of one owner in one read; each alert keeps its own visitor set and top 3. */
+export async function alertTopicsMany(db: D1Database, alerts: Row[], now: Date = new Date()): Promise<Map<string, Topic[]>> {
+  const out = new Map<string, Topic[]>();
+  if (!alerts.length) return out;
   const rows = await all(
     db,
-    `SELECT fa.id, fa.filename, fa.storage_key, SUM(pe.dwell_ms) AS dwell
-     FROM page_engagements pe JOIN file_assets fa ON fa.id = pe.file_id
-     WHERE fa.user_id = ? AND fa.kind = 'html' AND fa.status != 'deleted'
-       AND pe.visitor_id IN (SELECT value FROM json_each(?)) AND pe.created_at >= ?
-     GROUP BY fa.id HAVING SUM(pe.dwell_ms) >= ? ORDER BY dwell DESC LIMIT 3`,
-    alert.user_id, JSON.stringify(alertVisitors(alert)), new Date(now.getTime() - WINDOW_MS).toISOString(), MIN_TOPIC_DWELL_MS,
+    `WITH av AS (
+       SELECT DISTINCT json_extract(a.value, '$[0]') AS aid, v.value AS vid
+       FROM json_each(?) a, json_each(json_extract(a.value, '$[1]')) v
+     ), t AS (
+       SELECT av.aid, fa.id, fa.filename, fa.storage_key, SUM(pe.dwell_ms) AS dwell
+       FROM av JOIN page_engagements pe ON pe.visitor_id = av.vid JOIN file_assets fa ON fa.id = pe.file_id
+       WHERE fa.user_id = ? AND fa.kind = 'html' AND fa.status != 'deleted' AND pe.created_at >= ?
+       GROUP BY av.aid, fa.id HAVING SUM(pe.dwell_ms) >= ?
+     )
+     SELECT aid, id, filename, storage_key, dwell FROM (
+       SELECT t.*, ROW_NUMBER() OVER (PARTITION BY aid ORDER BY dwell DESC) AS rn FROM t
+     ) WHERE rn <= 3 ORDER BY aid, dwell DESC`,
+    JSON.stringify(alerts.map((a) => [a.id, alertVisitors(a)])), alerts[0].user_id,
+    new Date(now.getTime() - WINDOW_MS).toISOString(), MIN_TOPIC_DWELL_MS,
   );
-  return rows.map((r) => ({ id: r.id, title: pageTitle(r.filename), dwell_ms: Number(r.dwell), storage_key: r.storage_key }));
+  for (const r of rows) {
+    const list = out.get(r.aid) ?? [];
+    list.push({ id: r.id, title: pageTitle(r.filename), dwell_ms: Number(r.dwell), storage_key: r.storage_key });
+    out.set(r.aid, list);
+  }
+  return out;
 }
 
 const listJoin = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
