@@ -1,8 +1,8 @@
 # ChampBeam Intranet: open blockers
 
-Updated 2026-11-23. The intranet is live at https://champbeam-intranet.deep-ae0.workers.dev, and the BRD section 13
-acceptance checklist passes 10/10 against it (`INTRANET-P0-ACCEPTANCE-LIVE.md`). B11 stops people from reaching it on
-a network behind the FortiGate firewall. Every other item is a feature that stays off, or a limit that stays in place,
+Updated 2026-11-25. The intranet is live at https://champbeam-intranet.deep-ae0.workers.dev, and the BRD section 13
+acceptance checklist passes 10/10 against it (`INTRANET-P0-ACCEPTANCE-LIVE.md`). Since 2026-11-25 it answers only
+requests from the office network (B12). Every other item is a feature that stays off, or a limit that stays in place,
 until the owner acts. Commands run from `worker/`.
 
 ## Inputs from people outside the build
@@ -19,8 +19,9 @@ until the owner acts. Commands run from `worker/`.
 | B8 | Grafana OTLP endpoint (NFR-7) | Deep (stack owner) | Logs can be read in the Cloudflare dashboard only | Add an OTLP destination under Workers → Observability, reference it in `env.intranet.observability.logs.destinations`, redeploy | Waiting for the stack |
 | B9 | Admin handover to IT (ACC-1) | Harshil, Nandish | Harshil is the only Admin | Harshil invites Nandish as Admin and Reviewer from Administration. Nandish then decides whether Harshil keeps Admin | Open |
 | B10 | Custom domain (optional) | Deep | The app is served on `*.workers.dev` | Add a Worker route, set `FRONTEND_URL`, `BETTER_AUTH_URL` and `REDIRECT_BASE_URL` to it in `wrangler.jsonc`, redeploy | Optional |
-| B11 | FortiGuard web filter blocks the intranet hostname (found and pinpointed 2026-11-23) | Nandish | On the office Wi-Fi network the office FortiGate blocks `champbeam-intranet.deep-ae0.workers.dev` as category "Web Hosting". Over HTTPS the block shows up as an untrusted Fortinet certificate, and Chrome offers no bypass on `.dev` addresses. Over plain HTTP the "Web Page Blocked" page is readable. The block follows the hostname, not the IP. `champbeam.com` is blocked too ("Web-based Applications"), so a custom domain (B10) does not avoid it by itself | A web filter exemption (URL filter entry or rating override) for `champbeam-intranet.deep-ae0.workers.dev`. If B10 goes ahead, the same for the new domain | Open |
-| B12 | Office public IP addresses for the network restriction | Nandish | The restriction is built but off, so the site is reachable from any network. The live Worker also needs the redeploy in E4 first | After B11 and E4: `wrangler secret put INTRANET_ALLOWED_IPS --env intranet` with the office's public addresses or ranges, and the VPN's exit address if remote staff need access. Doing this before B11 clears locks everyone out | Open |
+| B11 | FortiGuard web filter blocks the intranet hostname (found and pinpointed 2026-11-23) | Nandish | On the office Wi-Fi network the office FortiGate blocks `champbeam-intranet.deep-ae0.workers.dev` as category "Web Hosting". Over HTTPS the block shows up as an untrusted Fortinet certificate, and Chrome offers no bypass on `.dev` addresses. Over plain HTTP the "Web Page Blocked" page is readable. The block follows the hostname, not the IP. `champbeam.com` is blocked too ("Web-based Applications"), so a custom domain (B10) does not avoid it by itself | A web filter exemption (URL filter entry or rating override) for `champbeam-intranet.deep-ae0.workers.dev`. If B10 goes ahead, the same for the new domain | Confirm with IT. On 2026-11-25 the site loads in Chrome on the office Wi-Fi, but command-line requests and `wrangler tail` from the same network still get the block page, so an exemption for that network is not confirmed |
+| B12 | Complete list of office public IP addresses for the network restriction | Nandish | The restriction is on since 2026-11-25 with one address, the one the office Wi-Fi leaves through. Anyone who leaves the office through another address (a second internet line, another internal network) is refused. The VPN (Cloudflare WARP) is refused too: its exit addresses are shared and change, so they cannot be listed | Nandish confirms the full set of office exit addresses, then `wrangler secret put INTRANET_ALLOWED_IPS --env intranet` with all of them. To switch the restriction off: `wrangler secret delete INTRANET_ALLOWED_IPS --env intranet` | On with one address; list to confirm |
+| B13 | Email verification through Cloudflare Access (built 2026-12-07) | Deep or IT (whoever owns the Access application) | A Cloudflare Access login now covers the whole intranet hostname, so people pass an email check on every visit and then sign in again. The code that uses Access only to verify an email once (first sign-up and forgotten passwords) is built but off | Change the Access application to cover only `/verify` and `/api/v1/intranet/verify/*`, with a short session duration (15 minutes or less). Confirm what its policy lets through (everyone it lets through can join as a Member) and its login method, and give the AUD tag. Then deploy and set `INTRANET_ACCESS_TEAM_DOMAIN` and `INTRANET_ACCESS_AUD` (`wrangler secret put --env intranet`). To switch it off: delete either secret | Waiting for the Access owner |
 
 ## On the build side
 
@@ -28,8 +29,8 @@ until the owner acts. Commands run from `worker/`.
 |---|---|---|
 | E1 | Pull request from `feat/intranet-cloudflare` to `main` | Not opened yet. Harshil opens it |
 | E2 | Throwaway "Acceptance" orgs left in the live database by the acceptance runs | Harmless: `INTRANET_ORG_IDS` locks them out. Delete them if a clean database is wanted |
-| E3 | Smoke-test accounts in the live Champions Group org, both member and Reviewer: `it.smoketest@championsmail.com` ("HK", password lost) and `it.smoketest2@championsmail.com` ("harshil", added 2026-11-23) | Deactivate both from Administration once Nandish is in (B9) |
-| E4 | Live runs the build from `8c2d296`; `main` was merged into the branch on 2026-11-13 (`94af5a0`, password reset by email) and not redeployed | Redeploy with `npm run deploy:intranet` when convenient. The intranet env has no `send_email` binding, so reset stays off there. The network restriction (B12) is on branch `feat/intranet-office-network` and ships with a redeploy from that branch |
+| E3 | Smoke-test accounts in the live Champions Group org, all member and Reviewer: `it.smoketest@championsmail.com` ("HK", password lost), `it.smoketest2@championsmail.com` ("harshil", added 2026-11-23, password lost) and `it.smoketest3@championsmail.com` ("hi", added 2026-11-25) | Deactivate all three from Administration once Nandish is in (B9) |
+| E4 | Live ran the build from `8c2d296` until 2026-11-25 | Done 2026-11-25: redeployed from `feat/intranet-office-network` (`8540fd3`). The intranet env has no `send_email` binding, so password reset stays off there |
 
 ## Not built in v1, by decision
 
@@ -70,3 +71,22 @@ until the owner acts. Commands run from `worker/`.
 - Built the office network restriction (`worker/src/intranet/network.ts`, `INTRANET_ALLOWED_IPS`, described in
   `INTRANET.md`) on branch `feat/intranet-office-network`. It is off until B12 supplies the addresses, and it is not
   deployed yet.
+
+## Done on 2026-11-25
+
+- Redeployed live from `feat/intranet-office-network` (`8540fd3`). Before it: typecheck clean, intranet Worker tests
+  71/71, no database migration pending.
+- Send test on the new build through the UI, with the restriction still off, two files:
+  - Harshil submitted a file to `it.smoketest2`. The queue refused to let Harshil decide it. The new `it.smoketest3`
+    Reviewer approved and released it. It was not downloaded, because that account's password is lost; its access
+    ends after 7 days.
+  - `it.smoketest3` submitted a file to Harshil. Harshil approved, released and downloaded it. The downloaded file's
+    SHA-256 matched the original and the Inbox showed "Opened" straight away.
+  - "Verify chain" reported the decision log intact (34 rows).
+- Switched the network restriction on (`INTRANET_ALLOWED_IPS`, one address: the office Wi-Fi's public address).
+  - From the office Wi-Fi with the VPN off, the site loads in the browser.
+  - From outside (VPN on): the pages, `/health`, the auth and intranet API, and a POST all return 403 with the
+    refusal message. A request that sent the office address in `X-Forwarded-For` and `X-Real-IP` was refused too.
+    Files under `/assets/` still load, as described in `INTRANET.md`.
+  - Each refusal is in Workers Logs with the address, the method and the path without its query string.
+- Not tested yet: a signed-in browser session opened from outside, and switching the restriction off and on again.

@@ -11,6 +11,7 @@
 import { nowIso } from "../lib/time";
 import * as C from "./constants";
 import { commit } from "./decisionLog";
+import { applyRoleRules } from "./roleRules";
 
 /** Better Auth routes that would create accounts or change org membership outside the logged intranet API. */
 export const INTRANET_DISABLED_AUTH_PATHS = [
@@ -29,6 +30,8 @@ export const INTRANET_DISABLED_AUTH_PATHS = [
   "/organization/update-member-role",
   "/organization/add-member",
 ];
+
+export const INTRANET_ACCESS_DISABLED_AUTH_PATHS = ["/sign-in/social", "/request-password-reset", "/reset-password"];
 
 export interface InviteRow {
   id: string;
@@ -99,6 +102,7 @@ export async function intranetAcceptInvite(d1: D1Database, userId: string, email
     ],
     after: [membership],
   });
+  await applyRoleRules(d1, invite.organization_id, { userId });
 }
 
 export function inviteStatus(inv: InviteRow, now = nowIso()): string {
@@ -106,6 +110,40 @@ export function inviteStatus(inv: InviteRow, now = nowIso()): string {
   if (inv.revoked_at) return inv.revoked_at >= inv.expires_at ? "expired" : "revoked";
   if (inv.expires_at <= now) return "expired";
   return "pending";
+}
+
+export interface JoinLinkRow {
+  id: string;
+  organization_id: string;
+  token_hash: string;
+  email_domain: string;
+  created_by_user_id: string | null;
+  created_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+  uses: number;
+}
+
+export function joinLinkStatus(link: JoinLinkRow, now = nowIso()): string {
+  if (link.revoked_at) return "revoked";
+  if (link.expires_at <= now) return "expired";
+  return "active";
+}
+
+export function joinLinkOut(link: JoinLinkRow) {
+  return {
+    id: link.id,
+    email_domain: link.email_domain,
+    status: joinLinkStatus(link),
+    uses: link.uses,
+    created_at: link.created_at,
+    expires_at: link.expires_at,
+  };
+}
+
+export function emailInDomain(email: string, domain: string): boolean {
+  const at = email.lastIndexOf("@");
+  return at > 0 && email.slice(at + 1) === domain.toLowerCase();
 }
 
 export function inviteOut(inv: InviteRow) {

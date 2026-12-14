@@ -10,7 +10,7 @@ import { Button } from '../components/ui';
 import { Input } from '../components/ui/Input';
 import { Logo } from '../components/ui/Logo';
 import { authClient, googleSignInEnabled, useAuth } from '../lib/authClient';
-import { intranetApi } from './api';
+import { ACCESS_LOGOUT_URL, intranetApi } from './api';
 import { AdminPage } from './pages/AdminPage';
 import { DecisionLogPage } from './pages/DecisionLogPage';
 import { InboxPage } from './pages/InboxPage';
@@ -45,15 +45,136 @@ function AuthCard({ title, lede, children }: { title: string; lede: string; chil
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function SignInPage() {
+function useAccessMode() {
+  return useQuery({ queryKey: ['intranet-access'], queryFn: () => intranetApi.accessEnabled(), retry: false, staleTime: Infinity });
+}
+
+const VERIFY_PATH = '/verify';
+
+function SetPasswordForm({ email, submitLabel }: { email: string; submitLabel: string }) {
+  const [password, setPassword] = useState('');
+  const [repeat, setRepeat] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (password.length < 8) {
+      setError('Use at least 8 characters for your password.');
+      return;
+    }
+    if (password !== repeat) {
+      setError('The two passwords do not match.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      await intranetApi.setVerifiedPassword(password);
+      window.location.assign('/');
+    } catch (err) {
+      setError(errorText(err, 'Could not save your password.'));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      {error && <p role="alert">{error}</p>}
+      <form noValidate onSubmit={(e) => void submit(e)} className="space-y-4" aria-busy={busy}>
+        <Input id="verify-email" label="Email" type="email" value={email} readOnly disabled />
+        <Input id="verify-password" label="New password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} helperText="At least 8 characters." />
+        <Input id="verify-repeat" label="Repeat new password" type="password" autoComplete="new-password" value={repeat} onChange={(e) => setRepeat(e.target.value)} />
+        <Button type="submit" className="w-full" isLoading={busy}>{busy ? 'Saving…' : submitLabel}</Button>
+      </form>
+    </>
+  );
+}
+
+function StaleCheck() {
+  return (
+    <AuthCard title="Verify your email again" lede="Your email check is more than 15 minutes old. End it, then open this page again to get a new code.">
+      <a href={ACCESS_LOGOUT_URL} className="underline">End the email check</a>
+    </AuthCard>
+  );
+}
+
+export function VerifyPage() {
+  const access = useAccessMode();
+  const status = useQuery({ queryKey: ['intranet-verify'], queryFn: () => intranetApi.verifyStart(), enabled: access.data === true, retry: false });
+
+  if (access.isLoading || status.isLoading) return <p role="status">Checking your email…</p>;
+  if (!access.data) {
+    return (
+      <AuthCard title="Email check is not available" lede="Sign in with your email and password.">
+        <Link to="/sign-in" className="underline">Go to sign in</Link>
+      </AuthCard>
+    );
+  }
+  if (status.error || !status.data) {
+    return (
+      <AuthCard title="Your email could not be checked" lede={errorText(status.error, 'Try again in a minute.')}>
+        <a href={ACCESS_LOGOUT_URL} className="underline">Verify a different email</a>
+      </AuthCard>
+    );
+  }
+  const { email, has_password: hasPassword, fresh } = status.data;
+  if (!fresh) return <StaleCheck />;
+
+  return (
+    <AuthCard
+      title={hasPassword ? 'Choose a new password' : 'Create your account'}
+      lede={
+        hasPassword
+          ? `Email verified: ${email}. The new password replaces the old one and signs you out on every other device.`
+          : `Email verified: ${email}. Choose a password. From now on you sign in with this email and password.`
+      }
+    >
+      <SetPasswordForm email={email} submitLabel={hasPassword ? 'Save password and sign in' : 'Create account'} />
+    </AuthCard>
+  );
+}
+
+function UseCompanySignIn() {
+  return (
+    <AuthCard title="Verify your email to get started" lede="Invite and join links are not needed any more. Verify your work email, then choose a password.">
+      <a href={VERIFY_PATH} className="underline">Verify my email</a>
+    </AuthCard>
+  );
+}
+
+export function SignInPage() {
+  const access = useAccessMode();
+  const verified = useQuery({ queryKey: ['intranet-verify-status'], queryFn: () => intranetApi.verifyStatus(), enabled: access.data === true, retry: false });
   const { isLoaded, isSignedIn } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState(params.get('error') ? 'Sign-in did not finish. If you were not invited, ask an Admin for an invitation.' : '');
+  const [error, setError] = useState(params.get('error') ? 'Sign-in did not finish. Try again, or ask an Admin for help.' : '');
   const [busy, setBusy] = useState(false);
   if (isLoaded && isSignedIn) return <Navigate to="/" replace />;
+  if (access.data && verified.isLoading) return <p role="status">Loading…</p>;
+
+  const check = verified.data;
+  if (check?.email && !check.has_password) {
+    if (check.refused) {
+      return (
+        <AuthCard title="You cannot create an account here" lede={check.refused}>
+          <a href={ACCESS_LOGOUT_URL} className="underline">Use a different email</a>
+        </AuthCard>
+      );
+    }
+    if (!check.fresh) return <StaleCheck />;
+    return (
+      <AuthCard
+        title={check.has_account ? 'Create your password' : 'Create your account'}
+        lede={`Email verified: ${check.email}. Choose a password. From now on you sign in with this email and password.`}
+      >
+        <SetPasswordForm email={check.email} submitLabel="Create account" />
+      </AuthCard>
+    );
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -69,7 +190,7 @@ function SignInPage() {
   }
 
   return (
-    <AuthCard title="Sign in" lede="Champions intranet file transfer. Access is by invitation only.">
+    <AuthCard title="Sign in" lede={access.data ? 'Champions intranet file transfer. Sign in with your work email.' : 'Champions intranet file transfer. Access is by invitation only.'}>
       {error && <p role="alert">{error}</p>}
       {googleSignInEnabled && (
         <Button
@@ -86,7 +207,14 @@ function SignInPage() {
         <Input id="intranet-password" label="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
         <Button type="submit" className="w-full" isLoading={busy}>{busy ? 'Signing in…' : 'Sign in'}</Button>
       </form>
-      <p className="cb-help mt-4">New here? Open the invite link an Admin sent you to create your account.</p>
+      {access.data ? (
+        <>
+          <p className="mt-4"><a href={VERIFY_PATH} className="underline">Forgot password?</a></p>
+          <p className="cb-help mt-2">First time here? <a href={VERIFY_PATH} className="underline">Create your account</a>.</p>
+        </>
+      ) : (
+        <p className="cb-help mt-4">New here? Open the invite or join link an Admin shared with you to create your account.</p>
+      )}
     </AuthCard>
   );
 }
@@ -94,12 +222,15 @@ function SignInPage() {
 function AcceptInvitePage() {
   const [params] = useSearchParams();
   const token = params.get('token') ?? '';
-  const invite = useQuery({ queryKey: ['intranet-invite', token], queryFn: () => intranetApi.lookupInvite(token), enabled: !!token, retry: false });
+  const access = useAccessMode();
+  const invite = useQuery({ queryKey: ['intranet-invite', token], queryFn: () => intranetApi.lookupInvite(token), enabled: !!token && access.data === false, retry: false });
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
+  if (access.isLoading) return <p role="status">Loading…</p>;
+  if (access.data) return <UseCompanySignIn />;
   if (!token) {
     return (
       <AuthCard title="Invite link needed" lede="Open the full invite link an Admin sent you.">
@@ -146,6 +277,76 @@ function AcceptInvitePage() {
         <Input id="invite-password" label="Password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} helperText="At least 8 characters." />
         <Button type="submit" className="w-full" isLoading={busy}>{busy ? 'Creating account…' : 'Create account'}</Button>
       </form>
+    </AuthCard>
+  );
+}
+
+function JoinPage() {
+  const [params] = useSearchParams();
+  const token = params.get('token') ?? '';
+  const access = useAccessMode();
+  const link = useQuery({ queryKey: ['intranet-join-link', token], queryFn: () => intranetApi.lookupJoinLink(token), enabled: !!token && access.data === false, retry: false });
+  const [email, setEmail] = useState('');
+  const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  if (access.isLoading) return <p role="status">Loading…</p>;
+  if (access.data) return <UseCompanySignIn />;
+  if (!token) {
+    return (
+      <AuthCard title="Join link needed" lede="Open the full join link an Admin shared with you.">
+        <Link to="/sign-in" className="underline">Sign in instead</Link>
+      </AuthCard>
+    );
+  }
+  if (link.isLoading) return <p role="status">Checking your join link…</p>;
+  if (link.error || !link.data) {
+    return (
+      <AuthCard title="This join link cannot be used" lede={errorText(link.error, 'The join link is not valid.')}>
+        <Link to="/sign-in" className="underline">Go to sign in</Link>
+      </AuthCard>
+    );
+  }
+  const domain = link.data.email_domain;
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const address = email.trim().toLowerCase();
+    if (!EMAIL.test(address) || !address.endsWith(`@${domain}`)) {
+      setError(`Enter your @${domain} work email.`);
+      return;
+    }
+    if (!name.trim()) {
+      setError('Enter your name.');
+      return;
+    }
+    if (password.length < 8) {
+      setError('Use at least 8 characters for your password.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      await intranetApi.joinWithLink(token, address, name.trim(), password);
+      window.location.assign('/inbox');
+    } catch (err) {
+      setError(errorText(err, 'Could not create your account.'));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AuthCard title="Create your account" lede={`Join ${link.data.organization ?? 'the intranet'} with your @${domain} work email.`}>
+      {error && <p role="alert">{error}</p>}
+      <form noValidate onSubmit={(e) => void submit(e)} className="space-y-4" aria-busy={busy}>
+        <Input id="join-email" label="Work email" type="email" autoComplete="email" placeholder={`name@${domain}`} value={email} onChange={(e) => setEmail(e.target.value)} />
+        <Input id="join-name" label="Your name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
+        <Input id="join-password" label="Password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} helperText="At least 8 characters." />
+        <Button type="submit" className="w-full" isLoading={busy}>{busy ? 'Creating account…' : 'Create account'}</Button>
+      </form>
+      <p className="cb-help mt-4">Already have an account? <Link to="/sign-in" className="underline">Sign in</Link></p>
     </AuthCard>
   );
 }
@@ -358,6 +559,8 @@ export default function IntranetApp() {
       <Routes>
         <Route path="/sign-in/*" element={<SignInPage />} />
         <Route path="/accept-invite" element={<AcceptInvitePage />} />
+        <Route path="/join" element={<JoinPage />} />
+        <Route path={VERIFY_PATH} element={<VerifyPage />} />
         <Route path="/sign-up/*" element={<Navigate to="/sign-in" replace />} />
         <Route path="*" element={<SignedIn><Workspace /></SignedIn>} />
       </Routes>

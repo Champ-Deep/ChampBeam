@@ -51,8 +51,17 @@ Open items and their owners are in `INTRANET-BLOCKERS.md`.
    - `INTRANET_ALLOWED_IPS`: the office's public IP addresses or CIDR ranges. Once set, every request from any other
      address gets a 403, including the bootstrap and acceptance scripts if they run from elsewhere. Without it the
      site is reachable from any network (see "Network restriction" in `INTRANET.md`).
-5. **Migrate.** Run `npm run db:migrate:intranet`. It applies `0001` to `0009`, and `0009_intranet.sql` adds the
-   intranet tables and the `decision_log` append-only triggers.
+   - `INTRANET_ACCESS_TEAM_DOMAIN` and `INTRANET_ACCESS_AUD`: the Cloudflare Access team domain and the AUD tag of the
+     Access application (Zero Trust → Access → Applications → the application → Overview; it is also the `kid` in the
+     Access login redirect). The application may cover the whole hostname or only `/verify` and
+     `/api/v1/intranet/verify/*` (then with a short session duration). With both set, new people create their own
+     account after that email check and join as Members, password resets go through it too, and everyone signs in with
+     a password (see "Email verification through Cloudflare Access" in `INTRANET.md`). Self sign-up is limited to the
+     `INTRANET_SIGNUP_DOMAINS` var in `wrangler.jsonc` (`championsmail.com`). To switch the mode off, delete either
+     secret.
+5. **Migrate.** Run `npm run db:migrate:intranet`. It applies `0001` to `0011`: `0009_intranet.sql` adds the
+   intranet tables and the `decision_log` append-only triggers, `0010_intranet_join_links.sql` adds the shared
+   join link table, and `0011_intranet_role_rules.sql` adds the role rules table.
 6. **Deploy.** Run `npm run deploy:intranet`. It checks the overlay (refuses while any `TODO_` is left), builds the
    SPA with `VITE_APP_MODE=intranet` into `frontend/dist-intranet`, then runs `wrangler deploy --env intranet`.
 7. **Seed the first Admin (ACC-1).**

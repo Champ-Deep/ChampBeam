@@ -5,14 +5,32 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConfirmProvider } from '../components/ui';
 import { intranetApi, type Me, type Member, type Transfer } from './api';
+import { SignInPage, VerifyPage } from './IntranetApp';
 import { AdminPage } from './pages/AdminPage';
 import { InboxPage } from './pages/InboxPage';
 import { ReviewQueuePage } from './pages/ReviewQueuePage';
 import { SubmissionsPage } from './pages/SubmissionsPage';
 import { SubmitPage } from './pages/SubmitPage';
 
+vi.mock('../lib/authClient', () => ({
+  authClient: { getSession: vi.fn(), signIn: { email: vi.fn(), social: vi.fn() }, signOut: vi.fn() },
+  googleSignInEnabled: false,
+  useAuth: () => ({ isLoaded: true, isSignedIn: false, userId: null, orgId: null, user: null }),
+}));
+
+vi.mock('./errorReporting', () => ({ installErrorReporting: vi.fn() }));
+
 vi.mock('./api', () => ({
+  ACCESS_LOGOUT_URL: '/cdn-cgi/access/logout',
   intranetApi: {
+    accessEnabled: vi.fn(),
+    roleRules: vi.fn(),
+    createRoleRule: vi.fn(),
+    deleteRoleRule: vi.fn(),
+    applyRoleRules: vi.fn(),
+    verifyStatus: vi.fn(),
+    verifyStart: vi.fn(),
+    setVerifiedPassword: vi.fn(),
     me: vi.fn(),
     inbox: vi.fn(),
     members: vi.fn(),
@@ -30,6 +48,9 @@ vi.mock('./api', () => ({
     invite: vi.fn(),
     lookupInvite: vi.fn(),
     acceptInvite: vi.fn(),
+    joinLink: vi.fn(),
+    createJoinLink: vi.fn(),
+    revokeJoinLink: vi.fn(),
     reviewSettings: vi.fn(),
     saveReviewSettings: vi.fn(),
     benchmarks: vi.fn(),
@@ -120,6 +141,8 @@ beforeEach(() => {
   vi.mocked(intranetApi.me).mockResolvedValue(me);
   vi.mocked(intranetApi.members).mockResolvedValue(members);
   vi.mocked(intranetApi.agentApproved).mockResolvedValue([]);
+  vi.mocked(intranetApi.joinLink).mockResolvedValue(null);
+  vi.mocked(intranetApi.roleRules).mockResolvedValue([]);
 });
 afterEach(cleanup);
 
@@ -291,6 +314,185 @@ describe('admin invitations', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create invitation' }));
     await waitFor(() => expect(intranetApi.invite).toHaveBeenCalledWith('new@champions.test', 'member', true));
     expect(await screen.findByLabelText('Invite link')).toHaveValue('https://intranet.test/accept-invite?token=abc');
+  });
+
+  it('creates a shared join link for the admin\'s own domain and shows it once', async () => {
+    vi.mocked(intranetApi.me).mockResolvedValue({ ...me, is_admin: true });
+    vi.mocked(intranetApi.invites).mockResolvedValue([]);
+    vi.mocked(intranetApi.joinLink).mockResolvedValue(null);
+    vi.mocked(intranetApi.reviewSettings).mockResolvedValue(me.settings);
+    vi.mocked(intranetApi.benchmarks).mockResolvedValue([]);
+    vi.mocked(intranetApi.createJoinLink).mockResolvedValue({
+      id: 'j1', email_domain: 'champions.test', status: 'active', uses: 0, created_at: new Date().toISOString(),
+      expires_at: new Date(Date.now() + 30 * 86_400_000).toISOString(), join_url: 'https://intranet.test/join?token=xyz',
+    });
+    mount(<AdminPage />);
+    expect(await screen.findByPlaceholderText('champions.test')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Create join link' }));
+    await waitFor(() => expect(intranetApi.createJoinLink).toHaveBeenCalledWith('champions.test', 30));
+    expect(await screen.findByLabelText('Join link')).toHaveValue('https://intranet.test/join?token=xyz');
+  });
+
+  it('in Cloudflare Access mode sets roles in advance and hides the join link', async () => {
+    vi.mocked(intranetApi.me).mockResolvedValue({ ...me, is_admin: true, sign_in: 'access' });
+    vi.mocked(intranetApi.invites).mockResolvedValue([]);
+    vi.mocked(intranetApi.reviewSettings).mockResolvedValue(me.settings);
+    vi.mocked(intranetApi.benchmarks).mockResolvedValue([]);
+    vi.mocked(intranetApi.invite).mockResolvedValue({
+      id: 'i2', email: 'lead@champions.test', role: 'admin', status: 'pending', created_at: null, expires_at: null,
+      invite_url: 'https://intranet.test/accept-invite?token=def',
+    });
+    mount(<AdminPage />);
+    expect(await screen.findByRole('heading', { name: 'Set a role in advance' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Shared join link' })).not.toBeInTheDocument();
+    expect(intranetApi.joinLink).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Work email'), { target: { value: 'lead@champions.test' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save role' }));
+    await waitFor(() => expect(intranetApi.invite).toHaveBeenCalledWith('lead@champions.test', 'member', false));
+    expect(await screen.findByText('Role saved. They get it when they first verify their email.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Invite link')).not.toBeInTheDocument();
+  });
+});
+
+describe('admin role rules', () => {
+  function adminMocks() {
+    vi.mocked(intranetApi.me).mockResolvedValue({ ...me, is_admin: true });
+    vi.mocked(intranetApi.invites).mockResolvedValue([]);
+    vi.mocked(intranetApi.reviewSettings).mockResolvedValue(me.settings);
+    vi.mocked(intranetApi.benchmarks).mockResolvedValue([]);
+  }
+
+  it('adds a Reviewer rule for a pattern and blocks Admin on a * pattern', async () => {
+    adminMocks();
+    vi.mocked(intranetApi.createRoleRule).mockResolvedValue({ id: 'r1', pattern: 'it.*@champions.test', kind: 'pattern', admin: false, reviewer: true, created_at: '' });
+    mount(<AdminPage />);
+    fireEvent.change(await screen.findByLabelText('Email, domain or pattern'), { target: { value: 'it.*@champions.test' } });
+    fireEvent.click(screen.getByLabelText('Give Admin'));
+    expect(screen.getByText('Admin rules cannot use *. Use an exact address or a domain.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add rule' })).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('Give Admin'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+    await waitFor(() => expect(intranetApi.createRoleRule).toHaveBeenCalledWith('it.*@champions.test', false, true));
+  });
+
+  it('lists rules, deletes one and applies them to current members after a confirm', async () => {
+    adminMocks();
+    vi.mocked(intranetApi.roleRules).mockResolvedValue([
+      { id: 'r1', pattern: 'champions.test', kind: 'domain', admin: false, reviewer: true, created_at: '' },
+      { id: 'r2', pattern: 'nandish@champions.test', kind: 'email', admin: true, reviewer: true, created_at: '' },
+    ]);
+    vi.mocked(intranetApi.applyRoleRules).mockResolvedValue({ updated: 2 });
+    vi.mocked(intranetApi.deleteRoleRule).mockResolvedValue(undefined);
+    mount(<AdminPage />);
+    const row = (await screen.findByRole('rowheader', { name: '@champions.test' })).closest('tr') as HTMLElement;
+    expect(within(row).getByText('Reviewer')).toBeInTheDocument();
+    const adminRow = screen.getByRole('rowheader', { name: 'nandish@champions.test' }).closest('tr') as HTMLElement;
+    expect(within(adminRow).getByText('Admin and Reviewer')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Apply to current members' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Apply' }));
+    expect(await screen.findByText('Rules applied. 2 members got a new role.')).toBeInTheDocument();
+
+    fireEvent.click(within(row).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(intranetApi.deleteRoleRule).toHaveBeenCalledWith('r1'));
+  });
+});
+
+describe('sign-in page', () => {
+  it('in email verification mode keeps the password form and links Forgot password to the verify page', async () => {
+    vi.mocked(intranetApi.accessEnabled).mockResolvedValue(true);
+    vi.mocked(intranetApi.verifyStatus).mockResolvedValue({ email: null });
+    mount(<SignInPage />);
+    expect(await screen.findByRole('link', { name: 'Forgot password?' })).toHaveAttribute('href', '/verify');
+    expect(screen.getByRole('link', { name: 'Create your account' })).toHaveAttribute('href', '/verify');
+    expect(screen.getByLabelText('Password')).toBeInTheDocument();
+  });
+
+  it('shows the password form to a verified person who already has a password', async () => {
+    vi.mocked(intranetApi.accessEnabled).mockResolvedValue(true);
+    vi.mocked(intranetApi.verifyStatus).mockResolvedValue({ email: 'alice@champions.test', has_account: true, has_password: true, fresh: true, refused: null });
+    mount(<SignInPage />);
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Password')).toBeInTheDocument();
+  });
+
+  it('goes straight to Create your account for a verified email with no account', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    vi.mocked(intranetApi.accessEnabled).mockResolvedValue(true);
+    vi.mocked(intranetApi.verifyStatus).mockResolvedValue({ email: 'new@championsmail.com', has_account: false, has_password: false, fresh: true, refused: null });
+    vi.mocked(intranetApi.setVerifiedPassword).mockResolvedValue(undefined);
+    mount(<SignInPage />);
+    expect(await screen.findByRole('heading', { name: 'Create your account' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Email')).toHaveValue('new@championsmail.com');
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'a-long-password' } });
+    fireEvent.change(screen.getByLabelText('Repeat new password'), { target: { value: 'a-long-password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    await waitFor(() => expect(intranetApi.setVerifiedPassword).toHaveBeenCalledWith('a-long-password'));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/'));
+    vi.unstubAllGlobals();
+  });
+
+  it('explains when the verified email may not sign up', async () => {
+    vi.mocked(intranetApi.accessEnabled).mockResolvedValue(true);
+    vi.mocked(intranetApi.verifyStatus).mockResolvedValue({ email: 'x@gmail.com', has_account: false, has_password: false, fresh: true, refused: 'Sign-up is limited to @championsmail.com work emails. Ask an Admin to invite you.' });
+    mount(<SignInPage />);
+    expect(await screen.findByRole('heading', { name: 'You cannot create an account here' })).toBeInTheDocument();
+    expect(screen.getByText(/limited to @championsmail.com/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('New password')).not.toBeInTheDocument();
+  });
+
+  it('asks for a new email check before creating an account from a stale one', async () => {
+    vi.mocked(intranetApi.accessEnabled).mockResolvedValue(true);
+    vi.mocked(intranetApi.verifyStatus).mockResolvedValue({ email: 'new@championsmail.com', has_account: false, has_password: false, fresh: false, refused: null });
+    mount(<SignInPage />);
+    expect(await screen.findByRole('heading', { name: 'Verify your email again' })).toBeInTheDocument();
+  });
+
+  it('without the mode shows no Forgot password link', async () => {
+    vi.mocked(intranetApi.accessEnabled).mockResolvedValue(false);
+    mount(<SignInPage />);
+    expect(await screen.findByText(/Open the invite or join link/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Forgot password?' })).not.toBeInTheDocument();
+  });
+});
+
+describe('verify email page', () => {
+  it('creates a password after the email check and signs in', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    vi.mocked(intranetApi.accessEnabled).mockResolvedValue(true);
+    vi.mocked(intranetApi.verifyStart).mockResolvedValue({ email: 'new@champions.test', has_password: false, fresh: true });
+    vi.mocked(intranetApi.setVerifiedPassword).mockResolvedValue(undefined);
+    mount(<VerifyPage />);
+    expect(await screen.findByRole('heading', { name: 'Create your account' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'a-long-password' } });
+    fireEvent.change(screen.getByLabelText('Repeat new password'), { target: { value: 'different-one' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(await screen.findByText('The two passwords do not match.')).toBeInTheDocument();
+    expect(intranetApi.setVerifiedPassword).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Repeat new password'), { target: { value: 'a-long-password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    await waitFor(() => expect(intranetApi.setVerifiedPassword).toHaveBeenCalledWith('a-long-password'));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/'));
+    vi.unstubAllGlobals();
+  });
+
+  it('offers a new password to someone who already has one', async () => {
+    vi.mocked(intranetApi.accessEnabled).mockResolvedValue(true);
+    vi.mocked(intranetApi.verifyStart).mockResolvedValue({ email: 'alice@champions.test', has_password: true, fresh: true });
+    mount(<VerifyPage />);
+    expect(await screen.findByRole('heading', { name: 'Choose a new password' })).toBeInTheDocument();
+    expect(screen.getByText(/signs you out on every other device/)).toBeInTheDocument();
+  });
+
+  it('asks for a new email check when the old one is stale', async () => {
+    vi.mocked(intranetApi.accessEnabled).mockResolvedValue(true);
+    vi.mocked(intranetApi.verifyStart).mockResolvedValue({ email: 'alice@champions.test', has_password: true, fresh: false });
+    mount(<VerifyPage />);
+    expect(await screen.findByRole('heading', { name: 'Verify your email again' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'End the email check' })).toHaveAttribute('href', '/cdn-cgi/access/logout');
+    expect(screen.queryByLabelText('New password')).not.toBeInTheDocument();
   });
 });
 

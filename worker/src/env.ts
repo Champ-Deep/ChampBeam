@@ -192,6 +192,14 @@ export function buildSettings(env: Env) {
     /** Org ids or slugs allowed to use the intranet. Empty = any org in this (dedicated) database. */
     intranetOrgIds: str(env, "INTRANET_ORG_IDS"),
     intranetAllowedIps: str(env, "INTRANET_ALLOWED_IPS"),
+    intranetAccessTeamDomain: str(env, "INTRANET_ACCESS_TEAM_DOMAIN")
+      .trim()
+      .replace(/^https?:\/\//i, "")
+      .replace(/\/+$/, "")
+      .toLowerCase(),
+    intranetAccessAud: str(env, "INTRANET_ACCESS_AUD").trim(),
+    /** Email domains that may sign up on their own after Cloudflare Access. Empty = whoever Access lets through. */
+    intranetSignupDomains: str(env, "INTRANET_SIGNUP_DOMAINS"),
     intranetMaxFileBytes: int(env, "INTRANET_MAX_FILE_BYTES", 5 * 1024 * 1024 * 1024),
     intranetBlockedExtensions: str(
       env,
@@ -283,6 +291,8 @@ export function buildSettings(env: Env) {
     /** R2 presigned URLs available (all S3 credentials set). */
     r2PresignConfigured: !!(s.r2AccountId && s.r2AccessKeyId && s.r2SecretAccessKey && s.r2BucketName),
     intranetOrgIdSet: new Set(splitCsv(s.intranetOrgIds)),
+    intranetAccessMode: s.intranetMode && !!s.intranetAccessTeamDomain && !!s.intranetAccessAud,
+    intranetSignupDomainList: splitCsv(s.intranetSignupDomains).map((d) => d.toLowerCase().replace(/^@+/, "")),
     intranetBlockedExtensionSet: new Set(splitCsv(s.intranetBlockedExtensions).map((e) => e.toLowerCase().replace(/^\.+/, ""))),
     clamdConfigured: !!s.clamdHost,
     clefConfigured: !!s.clefUrl,

@@ -73,6 +73,7 @@ export interface ReviewSettings {
 export interface Me {
   user: { user_id: string; email: string | null; full_name: string | null };
   organization: { id: string; name: string | null; slug: string | null };
+  sign_in?: 'access' | 'password';
   is_admin: boolean;
   is_reviewer: boolean;
   settings: ReviewSettings;
@@ -95,6 +96,25 @@ export interface Member {
   is_admin: boolean;
   is_reviewer: boolean;
   active: boolean;
+}
+
+export interface JoinLink {
+  id: string;
+  email_domain: string;
+  status: 'active' | 'revoked' | 'expired';
+  uses: number;
+  created_at: string;
+  expires_at: string;
+  join_url?: string;
+}
+
+export interface RoleRule {
+  id: string;
+  pattern: string;
+  kind: 'email' | 'domain' | 'pattern';
+  admin: boolean;
+  reviewer: boolean;
+  created_at: string;
 }
 
 export interface Invite {
@@ -195,7 +215,29 @@ function cleanParams(filters: LogFilters): Record<string, string | number> {
   return out;
 }
 
+export const ACCESS_LOGOUT_URL = '/cdn-cgi/access/logout';
+
+export interface VerifyStatus {
+  email: string | null;
+  has_account?: boolean;
+  has_password?: boolean;
+  fresh?: boolean;
+  refused?: string | null;
+}
+
 export const intranetApi = {
+  async accessEnabled(): Promise<boolean> {
+    return !!(await api.get<{ enabled: boolean }>('/intranet/access')).data?.enabled;
+  },
+  async verifyStatus(): Promise<VerifyStatus> {
+    return (await api.get<VerifyStatus>('/intranet/verify/status')).data;
+  },
+  async verifyStart(): Promise<{ email: string; has_password: boolean; fresh: boolean }> {
+    return (await api.post<{ email: string; has_password: boolean; fresh: boolean }>('/intranet/verify/start')).data;
+  },
+  async setVerifiedPassword(password: string): Promise<void> {
+    await api.post('/intranet/verify/password', { password });
+  },
   async me(): Promise<Me> {
     return (await api.get<Me>('/intranet/me')).data;
   },
@@ -208,6 +250,18 @@ export const intranetApi = {
   async updateMember(userId: string, patch: { is_reviewer?: boolean; role?: 'admin' | 'member'; active?: boolean }): Promise<Member> {
     return (await api.patch<Member>(`/intranet/members/${userId}`, patch)).data;
   },
+  async roleRules(): Promise<RoleRule[]> {
+    return asArray<RoleRule>((await api.get('/intranet/role-rules')).data);
+  },
+  async createRoleRule(pattern: string, admin: boolean, reviewer: boolean): Promise<RoleRule> {
+    return (await api.post<RoleRule>('/intranet/role-rules', { pattern, admin, reviewer })).data;
+  },
+  async deleteRoleRule(id: string): Promise<void> {
+    await api.delete(`/intranet/role-rules/${id}`);
+  },
+  async applyRoleRules(): Promise<{ updated: number }> {
+    return (await api.post<{ updated: number }>('/intranet/role-rules/apply')).data;
+  },
   async invites(): Promise<Invite[]> {
     return asArray<Invite>((await api.get('/intranet/invites')).data);
   },
@@ -219,6 +273,21 @@ export const intranetApi = {
   },
   async acceptInvite(token: string, name: string, password: string): Promise<void> {
     await api.post('/intranet/invites/accept', { token, name, password });
+  },
+  async joinLink(): Promise<JoinLink | null> {
+    return (await api.get<{ active: JoinLink | null }>('/intranet/join-link')).data?.active ?? null;
+  },
+  async createJoinLink(emailDomain: string, expiresInDays: number): Promise<JoinLink> {
+    return (await api.post<JoinLink>('/intranet/join-link', { email_domain: emailDomain, expires_in_days: expiresInDays })).data;
+  },
+  async revokeJoinLink(): Promise<void> {
+    await api.delete('/intranet/join-link');
+  },
+  async lookupJoinLink(token: string): Promise<{ organization: string | null; email_domain: string; expires_at: string }> {
+    return (await api.get<{ organization: string | null; email_domain: string; expires_at: string }>('/intranet/join/lookup', { params: { token } })).data;
+  },
+  async joinWithLink(token: string, email: string, name: string, password: string): Promise<void> {
+    await api.post('/intranet/join/accept', { token, email, name, password });
   },
   async revokeInvite(id: string): Promise<Invite> {
     return (await api.delete<Invite>(`/intranet/invites/${id}`)).data;

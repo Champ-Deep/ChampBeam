@@ -20,7 +20,7 @@ import type { Db } from "../db/client";
 import * as schema from "../db/schema";
 import { getSettings, type Env } from "../env";
 import { trustedOrigins } from "../lib/cors";
-import { INTRANET_DISABLED_AUTH_PATHS, intranetAcceptInvite, intranetCheckSignup } from "../intranet/invites";
+import { INTRANET_ACCESS_DISABLED_AUTH_PATHS, INTRANET_DISABLED_AUTH_PATHS, intranetAcceptInvite, intranetCheckSignup } from "../intranet/invites";
 import { sendMail } from "../lib/email";
 
 /** The one org every user belongs to (Deep's ruling, 5 Nov). New sign-ups join it as `member`. */
@@ -63,7 +63,9 @@ export function createAuth(env: Env, db: Db, waitUntil?: (p: Promise<unknown>) =
     secret: settings.betterAuthSecret,
     trustedOrigins: trustedOrigins(settings),
     // Intranet: accounts only through an invite (ACC-1 to ACC-3), membership changes only through the logged intranet API.
-    disabledPaths: intranet ? INTRANET_DISABLED_AUTH_PATHS : [],
+    disabledPaths: intranet
+      ? [...INTRANET_DISABLED_AUTH_PATHS, ...(settings.intranetAccessMode ? INTRANET_ACCESS_DISABLED_AUTH_PATHS : [])]
+      : [],
     database: drizzleAdapter(db, {
       provider: "sqlite",
       schema: {

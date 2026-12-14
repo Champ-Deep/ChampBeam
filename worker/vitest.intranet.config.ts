@@ -36,6 +36,7 @@ export default defineConfig(async () => {
             REVIEW_AGENT_ALLOW_MOCK: "true",
             INTRANET_ORG_IDS: "",
             INTRANET_ALLOWED_IPS: "",
+            INTRANET_SIGNUP_DOMAINS: "",
           },
         },
       }),

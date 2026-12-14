@@ -136,6 +136,76 @@ describe("ACC: invite-only access", () => {
   });
 });
 
+describe("ACC: shared join link", () => {
+  const join = (body: Record<string, unknown>) => api("/api/v1/intranet/join/accept", { method: "POST", headers: { Origin: BASE }, json: body });
+
+  it("anyone with the link and an address in the domain joins as a plain member, and it is logged", async () => {
+    const { admin, orgId } = await setupOrg();
+    const created = await api("/api/v1/intranet/join-link", { method: "POST", headers: admin.headers, json: { email_domain: "Champions.Test" } });
+    expect(created.status).toBe(201);
+    const link = await json(created);
+    expect(link).toMatchObject({ email_domain: "champions.test", status: "active", uses: 0 });
+    expect(link.join_url).toContain("/join?token=");
+    const stored = await env.DB.prepare("SELECT token_hash FROM org_join_links WHERE id = ?").bind(link.id).first<{ token_hash: string }>();
+    expect(stored!.token_hash).not.toBe(link.token);
+
+    const lookup = await json(await api(`/api/v1/intranet/join/lookup?token=${link.token}`));
+    expect(lookup.email_domain).toBe("champions.test");
+
+    const outsider = await join({ token: link.token, email: "someone@gmail.com", name: "Out", password: "a-long-password-1" });
+    expect(outsider.status).toBe(422);
+    expect(await env.DB.prepare("SELECT 1 FROM users WHERE email = 'someone@gmail.com'").first()).toBeNull();
+
+    for (const who of ["first", "second"]) {
+      const ok = await join({ token: link.token, email: `${who}@Champions.test`, name: who, password: "a-long-password-1" });
+      expect(ok.status, who).toBe(200);
+      expect(ok.headers.get("set-cookie") ?? "").toContain("champbeam.session_token");
+      const m = await env.DB.prepare(
+        "SELECT m.role, m.is_reviewer FROM organization_memberships m JOIN users u ON u.id = m.user_id WHERE u.email = ? AND m.organization_id = ?",
+      )
+        .bind(`${who}@champions.test`, orgId)
+        .first<{ role: string; is_reviewer: number }>();
+      expect(m).toEqual({ role: "member", is_reviewer: 0 });
+    }
+
+    const dup = await join({ token: link.token, email: "first@champions.test", name: "Again", password: "a-long-password-1" });
+    expect(dup.status).toBe(409);
+
+    const current = await json(await api("/api/v1/intranet/join-link", { headers: admin.headers }));
+    expect(current.active.uses).toBe(2);
+    const events = await env.DB.prepare("SELECT event FROM decision_log WHERE organization_id = ? AND transfer_id IS NULL ORDER BY id").bind(orgId).all<{ event: string }>();
+    expect(events.results.map((r) => r.event)).toEqual(["join_link_created", "member_invited", "invite_accepted", "member_invited", "invite_accepted"]);
+  });
+
+  it("a failed sign-up leaves no usable invite behind", async () => {
+    const { admin } = await setupOrg();
+    const link = await json(await api("/api/v1/intranet/join-link", { method: "POST", headers: admin.headers, json: { email_domain: "champions.test" } }));
+    const short = await join({ token: link.token, email: "weak@champions.test", name: "Weak", password: "short" });
+    expect(short.status).toBe(422);
+    expect(await intranetCheckSignup(env.DB, "weak@champions.test", "/callback/google", null)).toMatch(/invitation only/);
+  });
+
+  it("only admins manage it; a new link replaces the old one; revoked and expired links refuse", async () => {
+    const { admin, alice } = await setupOrg();
+    expect((await api("/api/v1/intranet/join-link", { method: "POST", headers: alice.headers, json: {} })).status).toBe(403);
+    expect((await api("/api/v1/intranet/join-link", { headers: alice.headers })).status).toBe(403);
+
+    const first = await json(await api("/api/v1/intranet/join-link", { method: "POST", headers: admin.headers, json: { email_domain: "champions.test", expires_in_days: 5 } }));
+    expect(Date.parse(first.expires_at) - Date.parse(first.created_at)).toBeGreaterThan(4.9 * 86_400_000);
+    const second = await json(await api("/api/v1/intranet/join-link", { method: "POST", headers: admin.headers, json: { email_domain: "champions.test" } }));
+    expect((await api(`/api/v1/intranet/join/lookup?token=${first.token}`)).status).toBe(410);
+    expect((await api(`/api/v1/intranet/join/lookup?token=${second.token}`)).status).toBe(200);
+
+    expect(await json(await api("/api/v1/intranet/join-link", { method: "DELETE", headers: admin.headers }))).toEqual({ active: null });
+    expect((await join({ token: second.token, email: "late@champions.test", name: "Late", password: "a-long-password-1" })).status).toBe(410);
+
+    const third = await json(await api("/api/v1/intranet/join-link", { method: "POST", headers: admin.headers, json: { email_domain: "champions.test" } }));
+    await env.DB.prepare("UPDATE org_join_links SET expires_at = ? WHERE id = ?").bind(new Date(Date.now() - 1000).toISOString(), third.id).run();
+    expect((await api(`/api/v1/intranet/join/lookup?token=${third.token}`)).status).toBe(410);
+    expect((await api("/api/v1/intranet/join/lookup?token=not-a-real-token")).status).toBe(404);
+  });
+});
+
 describe("SUB / REV / REL: the review gate", () => {
   it("an unapproved file is refused to the recipient and every other member (SUB-2)", async () => {
     const { alice, bob, admin } = await setupOrg();

@@ -189,7 +189,16 @@ export function AdminPage() {
   const members = useMembers();
   const client = useQueryClient();
   const confirm = useConfirm();
+  const accessMode = me.data?.sign_in === 'access';
   const invites = useQuery({ queryKey: ['intranet-invites'], queryFn: () => intranetApi.invites() });
+  const roleRules = useQuery({ queryKey: ['intranet-role-rules'], queryFn: () => intranetApi.roleRules() });
+  const [rulePattern, setRulePattern] = useState('');
+  const [ruleAdmin, setRuleAdmin] = useState(false);
+  const [ruleReviewer, setRuleReviewer] = useState(true);
+  const joinLink = useQuery({ queryKey: ['intranet-join-link'], queryFn: () => intranetApi.joinLink(), enabled: !!me.data && !accessMode });
+  const [joinDomain, setJoinDomain] = useState('');
+  const [joinDays, setJoinDays] = useState('30');
+  const [newJoinUrl, setNewJoinUrl] = useState('');
   const settings = useQuery({ queryKey: ['intranet-review-settings'], queryFn: () => intranetApi.reviewSettings() });
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<'member' | 'admin'>('member');
@@ -202,7 +211,7 @@ export function AdminPage() {
   async function refresh(message: string) {
     setNotice(message);
     await Promise.all(
-      [['intranet-members'], ['intranet-invites'], ['intranet-review-settings'], ME_KEY, ['intranet-log']].map((queryKey) =>
+      [['intranet-members'], ['intranet-invites'], ['intranet-role-rules'], ['intranet-join-link'], ['intranet-review-settings'], ME_KEY, ['intranet-log']].map((queryKey) =>
         client.invalidateQueries({ queryKey }),
       ),
     );
@@ -228,25 +237,34 @@ export function AdminPage() {
   }
 
   const myId = me.data?.user.user_id;
+  const myDomain = me.data?.user.email?.split('@')[1]?.toLowerCase() ?? '';
+  const activeJoin = joinLink.data;
   return (
     <div className="cb-workspace">
       <PageHeader title="Administration">
-        <p>Invite people, assign Reviewers and set the review rules for {me.data?.organization.name ?? 'this organization'}. Public sign-up is off: only invited emails can join.</p>
+        {accessMode ? (
+          <p>Assign Reviewers and set the review rules for {me.data?.organization.name ?? 'this organization'}. New people verify their work email once, choose a password and join as a Member. After that they sign in with their password; a forgotten password is reset by verifying the email again.</p>
+        ) : (
+          <p>Invite people, assign Reviewers and set the review rules for {me.data?.organization.name ?? 'this organization'}. Public sign-up is off: only invited emails, or people with the shared join link, can join.</p>
+        )}
       </PageHeader>
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
 
       <section className="cb-panel">
-        <h2>Invite a member</h2>
+        <h2>{accessMode ? 'Set a role in advance' : 'Invite a member'}</h2>
+        {accessMode && (
+          <p className="cb-help">The person gets this role when they first verify their email. There is no link to send. It expires in 7 days if they have not verified by then.</p>
+        )}
         <form
           onSubmit={(e) => {
             e.preventDefault();
             void change(async () => {
               const created = await intranetApi.invite(email.trim(), role, inviteReviewer);
-              setLastInvite(created.invite_url ? { email: created.email, url: created.invite_url } : null);
+              setLastInvite(!accessMode && created.invite_url ? { email: created.email, url: created.invite_url } : null);
               setEmail('');
               setInviteReviewer(false);
-            }, 'Invitation created. It expires in 7 days.');
+            }, accessMode ? 'Role saved. They get it when they first verify their email.' : 'Invitation created. It expires in 7 days.');
           }}
         >
           <fieldset disabled={busy}>
@@ -264,7 +282,7 @@ export function AdminPage() {
                 Reviewer role
               </label>
             </div>
-            <Button type="submit" disabled={!email.trim()}>Create invitation</Button>
+            <Button type="submit" disabled={!email.trim()}>{accessMode ? 'Save role' : 'Create invitation'}</Button>
           </fieldset>
         </form>
         {lastInvite && (
@@ -297,6 +315,131 @@ export function AdminPage() {
           </div>
         )}
       </section>
+
+      <section className="cb-panel">
+        <h2>Role rules</h2>
+        <p className="cb-help">
+          Give a role by email. A rule can be an exact address (nandish@championsmail.com), a domain (it.championsmail.com) or a pattern with * (it.*@championsmail.com). People who match get the role when they join. Rules only add roles; they never remove one. Admin rules need an exact address or a domain.
+        </p>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void change(async () => {
+              await intranetApi.createRoleRule(rulePattern.trim(), ruleAdmin, ruleReviewer);
+              setRulePattern('');
+            }, 'Rule added. It applies to people who join from now on.');
+          }}
+        >
+          <fieldset disabled={busy}>
+            <div className="cb-form-grid">
+              <label>Email, domain or pattern<input value={rulePattern} placeholder="it.*@championsmail.com" onChange={(e) => setRulePattern(e.target.value)} /></label>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={ruleReviewer} onChange={(e) => setRuleReviewer(e.target.checked)} />
+                Give Reviewer
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={ruleAdmin} onChange={(e) => setRuleAdmin(e.target.checked)} />
+                Give Admin
+              </label>
+            </div>
+            {ruleAdmin && rulePattern.includes('*') && <p className="cb-help">Admin rules cannot use *. Use an exact address or a domain.</p>}
+            <Button type="submit" disabled={!rulePattern.trim() || !(ruleAdmin || ruleReviewer) || (ruleAdmin && rulePattern.includes('*'))}>Add rule</Button>
+          </fieldset>
+        </form>
+        <QueryState isLoading={roleRules.isLoading} error={roleRules.error} label="role rules" />
+        {roleRules.data && roleRules.data.length > 0 && (
+          <>
+            <div className="cb-table-scroll">
+              <table>
+                <thead><tr><th>Matches</th><th>Gives</th><th></th></tr></thead>
+                <tbody>
+                  {roleRules.data.map((r) => (
+                    <tr key={r.id}>
+                      <th scope="row">{r.kind === 'domain' ? `@${r.pattern}` : r.pattern}</th>
+                      <td>{[r.admin && 'Admin', r.reviewer && 'Reviewer'].filter(Boolean).join(' and ')}</td>
+                      <td>
+                        <Button size="sm" variant="outline" disabled={busy} onClick={() => void change(() => intranetApi.deleteRoleRule(r.id), 'Rule deleted. Roles already given stay as they are.')}>
+                          Delete
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                void (async () => {
+                  if (!(await confirm({ message: 'Apply the rules to current members? Matching members get the roles; nobody loses a role.', confirmLabel: 'Apply' }))) return;
+                  const out = { updated: -1 };
+                  await change(async () => {
+                    out.updated = (await intranetApi.applyRoleRules()).updated;
+                  }, 'Rules applied.');
+                  if (out.updated >= 0) setNotice(out.updated === 1 ? 'Rules applied. 1 member got a new role.' : `Rules applied. ${out.updated} members got a new role.`);
+                })()
+              }
+            >
+              Apply to current members
+            </Button>
+          </>
+        )}
+      </section>
+
+      {!accessMode && <section className="cb-panel">
+        <h2>Shared join link</h2>
+        <p className="cb-help">One link you can post for everyone. Anyone who opens it from the office network can create an account with a work email in the domain you set. They join as Members; give Reviewer or Admin below. Creating a new link turns the old one off.</p>
+        <QueryState isLoading={joinLink.isLoading} error={joinLink.error} label="join link" />
+        {activeJoin && (
+          <p>
+            Active for <strong>@{activeJoin.email_domain}</strong>, expires {formatRelative(activeJoin.expires_at)}. Used {activeJoin.uses} {activeJoin.uses === 1 ? 'time' : 'times'}.{' '}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                void (async () => {
+                  if (!(await confirm({ message: 'Turn off the shared join link? Anyone who has not joined yet will need a new link.', confirmLabel: 'Turn off' }))) return;
+                  await change(async () => {
+                    await intranetApi.revokeJoinLink();
+                    setNewJoinUrl('');
+                  }, 'Join link turned off.');
+                })()
+              }
+            >
+              Turn off
+            </Button>
+          </p>
+        )}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void change(async () => {
+              const created = await intranetApi.createJoinLink((joinDomain.trim() || myDomain).toLowerCase(), Number(joinDays));
+              setNewJoinUrl(created.join_url ?? '');
+            }, activeJoin ? 'New join link created. The old one no longer works.' : 'Join link created.');
+          }}
+        >
+          <fieldset disabled={busy}>
+            <div className="cb-form-grid">
+              <label>Email domain<input value={joinDomain} placeholder={myDomain || 'championsmail.com'} onChange={(e) => setJoinDomain(e.target.value)} /></label>
+              <label>Expires after (days)<input type="number" min={1} max={90} required value={joinDays} onChange={(e) => setJoinDays(e.target.value)} /></label>
+            </div>
+            <Button type="submit" disabled={!(joinDomain.trim() || myDomain)}>{activeJoin ? 'Create new link' : 'Create join link'}</Button>
+          </fieldset>
+        </form>
+        {newJoinUrl && (
+          <div className="cb-panel" role="status" aria-live="polite">
+            <p><strong>Shared join link</strong></p>
+            <p className="cb-help">Post it in your team chat. It is not shown again; if you lose it, create a new one.</p>
+            <div className="cb-actions">
+              <input readOnly value={newJoinUrl} aria-label="Join link" onFocus={(e) => e.currentTarget.select()} style={{ flex: 1, minWidth: 0 }} />
+              <Button type="button" size="sm" onClick={() => void navigator.clipboard?.writeText(newJoinUrl).then(() => setNotice('Join link copied.'))}>Copy link</Button>
+            </div>
+          </div>
+        )}
+      </section>}
 
       <section className="cb-panel">
         <h2>Members</h2>

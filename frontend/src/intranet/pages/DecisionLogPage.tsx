@@ -8,7 +8,7 @@ import { errorText, personName, useMembers } from '../shared';
 const EVENTS = [
   'submitted', 'check_failed', 'opened_for_review', 'opened_by_submitter', 'approved', 'rejected', 'escalated',
   'released', 'opened_by_recipient', 'consumed', 'expired', 'revoked', 'withdrawn', 'member_invited',
-  'invite_revoked', 'invite_expired', 'member_updated', 'member_deactivated', 'member_reactivated', 'settings_changed',
+  'invite_revoked', 'invite_expired', 'password_set', 'role_rule_created', 'role_rule_deleted', 'join_link_created', 'join_link_revoked', 'member_updated', 'member_deactivated', 'member_reactivated', 'settings_changed',
 ];
 
 const PAGE_SIZE = 100;

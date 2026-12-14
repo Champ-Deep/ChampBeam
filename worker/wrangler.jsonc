@@ -136,7 +136,7 @@
                 "FRONTEND_URL": "https://champbeam-intranet.deep-ae0.workers.dev", "BETTER_AUTH_URL": "https://champbeam-intranet.deep-ae0.workers.dev", "REDIRECT_BASE_URL": "https://champbeam-intranet.deep-ae0.workers.dev",
                 "PLATFORM_REDIRECT_HOST": "", "CORS_ALLOW_ORIGINS": "", "CORS_ALLOW_ORIGIN_REGEX": "", "CLERK_PUBLISHABLE_KEY": "",
                 "STORAGE_PUBLIC_BUCKET_NAME": "champbeam-intranet-files", "INTRANET_ORG_IDS": "6872e11a-c2e3-40b2-a404-c6b0c91fb9f2",
-                "INTRANET_MAX_FILE_BYTES": "5368709120", "MAX_BYTES_PER_USER": "5368709120", "INTRANET_INVITE_TTL_DAYS": "7",
+                "INTRANET_MAX_FILE_BYTES": "5368709120", "MAX_BYTES_PER_USER": "5368709120", "INTRANET_INVITE_TTL_DAYS": "7", "INTRANET_SIGNUP_DOMAINS": "championsmail.com",
                 "ASSISTANT_ENABLED": "false", "HTML_SANDBOX": "true" }
     }
   }

@@ -26,7 +26,11 @@ UTM, rooms ...) answers 404.
 | `src/intranet/routes.ts` | `/api/v1/intranet/*` |
 | `src/intranet/transfers.ts` | Lifecycle: approve, reject, revoke, withdraw, overturn, download claim/consume, access code, sweeper |
 | `src/intranet/decisionLog.ts` | Hash chain, atomic "state change + log rows" batches, chain verification |
-| `src/intranet/invites.ts` | Invite-only sign-up on Better Auth |
+| `migrations/0010_intranet_join_links.sql` | `org_join_links` (shared join link) |
+| `migrations/0011_intranet_role_rules.sql` | `org_role_rules` (roles given by email) |
+| `src/intranet/roleRules.ts` | Role rules: pattern parsing, matching, applying |
+| `src/intranet/invites.ts` | Invite-only sign-up on Better Auth; shared join link helpers |
+| `src/intranet/cfAccess.ts` | Cloudflare Access token check (email verification) |
 | `src/intranet/scan.ts` | clamd INSTREAM over a Worker TCP socket |
 | `src/intranet/reviewAgent.ts`, `benchmark.ts` | Review agent (Clef, Jev, mock) and benchmark |
 | `src/intranet/gate.ts` | `INTRANET_MODE` route gate |
@@ -44,6 +48,8 @@ UTM, rooms ...) answers 404.
 | `STORAGE_UPLOAD_SECRET` (secret) | Long random string. Signs upload tokens and download tickets, and keys access-code HMACs |
 | `INTRANET_ORG_IDS` | Org ids or slugs allowed to use the intranet. Set it after bootstrap |
 | `INTRANET_ALLOWED_IPS` (secret) | Public IP addresses or CIDR ranges that may reach the intranet, separated by commas or spaces. If unset, any network can reach it. See "Network restriction" below |
+| `INTRANET_ACCESS_TEAM_DOMAIN`, `INTRANET_ACCESS_AUD` (secrets) | The Cloudflare Access team domain (`<team>.cloudflareaccess.com`) and the Access application's AUD tag. With both set, new people and password resets go through an Access email check. See "Email verification through Cloudflare Access" below |
+| `INTRANET_SIGNUP_DOMAINS` | Email domains (comma-separated) that may create their own account after the Access email check. Empty = whoever Access lets through. The intranet environment sets `championsmail.com` |
 | `INTRANET_MAX_FILE_BYTES` | Per-file cap, default 5 GiB. Without R2 S3 credentials, uploads stream through the Worker and are capped at `WORKER_UPLOAD_MAX_BYTES` (100 MB) |
 | `MAX_BYTES_PER_USER` | Total stored bytes per person, default 5 GiB (OQ-4) |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (secrets) | Presigned direct-to-R2 uploads for files over 100 MB |
@@ -89,13 +95,65 @@ Added on 2026-11-23. It is not in the BRD, which only assumed that staff are "on
 - **Invites:** under Administration → Invite a member, an Admin enters an email (with the role, and whether the person
   is a Reviewer) and gets a one-time link that expires in 7 days. Nothing is emailed: the Admin sends the link
   themselves. Only its SHA-256 is stored.
-- **Sign-up:** only through `/accept-invite?token=…`. Better Auth's own sign-up route is disabled in intranet mode, and
+- **Shared join link:** under Administration → Shared join link, an Admin creates one reusable link (`/join?token=…`)
+  for an email domain (default: the Admin's own), valid 1 to 90 days (30 by default). Anyone who opens it can create
+  an account with an address in that domain and joins as a plain Member; the Admin assigns Reviewer or Admin
+  afterwards. Each use issues a one-hour invite for the address typed and signs up through it, so the invite rules
+  below still hold and every join is logged (`member_invited` by `system:join_link:<id>`, then `invite_accepted`).
+  One link per org: creating a new one revokes the old one, and "Turn off" revokes it. Only its SHA-256 is stored.
+  Nothing proves the joiner owns the address they type (no email is sent), so check new names in Members.
+- **Sign-up:** only through `/accept-invite?token=…` or `/join?token=…`. Better Auth's own sign-up route is disabled in intranet mode, and
   its user-create hook refuses any address without a live invite, so neither an email sign-up nor a Google sign-in can
   create an account for someone who was not invited. Better Auth's own org-management routes are disabled too:
   membership changes go through the logged intranet API.
 - **Deactivate:** takes effect at once. The person's sessions are deleted, and every intranet request re-reads the
   membership row. Reactivate restores access.
 - **Roles:** Admin is `organization_memberships.role = admin`. Reviewer is the app-managed `is_reviewer` flag.
+- **Role rules:** under Administration → Role rules, an Admin gives Reviewer, Admin or both by email. A rule is an
+  exact address, a domain (`it.championsmail.com`, which does not cover its subdomains) or a pattern where `*` stands
+  for any run of characters other than `@` (`it.*@championsmail.com`). Admin rules must be an exact address or a
+  domain. Rules are applied when a person joins (invite, join link or email verification), and to current members
+  when an Admin presses "Apply to current members". They only add roles, never remove one, and skip deactivated
+  members. Each role a rule gives is logged as `member_updated` by `system:role_rules` with the rule ids; creating
+  and deleting a rule are logged as `role_rule_created` and `role_rule_deleted`. Deleting a rule leaves roles it
+  already gave in place.
+
+## Email verification through Cloudflare Access
+
+Added on 2026-12-07. Cloudflare Access checks a person's work email once (a one-time code or an identity provider,
+depending on the Access application's settings); after that they sign in with a password. No email sender is needed on
+the intranet. The mode is on when `INTRANET_ACCESS_TEAM_DOMAIN` and `INTRANET_ACCESS_AUD` are both set.
+
+- **Where the Access application sits.** Either way works without code changes:
+  - over the whole hostname (the setup since 2026-12-07, owned by the `champaccelerator` team): people pass Access on
+    every visit, then sign in with their password;
+  - over only `/verify` and `/api/v1/intranet/verify/*`, with a short session duration (15 minutes or less): Access is
+    then needed only to create an account or reset a password.
+- **First visit (self sign-up, on since 2026-12-14):** after the Access email check the sign-in page asks
+  `GET /api/v1/intranet/verify/status` (read-only; it creates nothing). If the verified email has no account or no
+  password yet, the page shows "Create your account" with the email filled in, and the person chooses a password.
+  `/verify` (linked from the sign-in page) does the same. `POST /api/v1/intranet/verify/start` reads the verified email. If no account has it yet, one is
+  created with the email marked verified, and it joins the first org in `INTRANET_ORG_IDS`:
+  - with the role of a live invite for that email, if an Admin created one ("Set a role in advance" in Administration);
+  - otherwise as a plain Member, through a one-hour system invite logged as `member_invited` by `system:cloudflare_access`.
+  Either way the join is logged as `invite_accepted`. `POST /api/v1/intranet/verify/password` then sets the password,
+  logs `password_set` and signs the person in.
+- **Later visits:** email and password on the sign-in page. No email check.
+- **Forgot or stolen password:** "Forgot password?" on the sign-in page leads to `/verify`. After a new email check
+  the person chooses a new password. Every existing session of that account is signed out, so a stolen password or
+  session stops working. The log records `password_set` with `first: false`.
+- **Checks on the Access token:** the Worker (`src/intranet/cfAccess.ts`) reads it from the `Cf-Access-Jwt-Assertion`
+  header or the `CF_Authorization` cookie and checks the signature against the team's keys
+  (`https://<team>/cdn-cgi/access/certs`), the issuer, the AUD and the expiry. A password can only be set within 15
+  minutes of the email check (the token's `iat`); an older check is refused and the page asks the person to verify
+  again.
+- **Who can join** is decided by the Access application's policy and `INTRANET_SIGNUP_DOMAINS`. A new email outside
+  those domains is refused ("Sign-up is limited to @… work emails") unless an Admin made a live invite for it.
+  Existing members are not affected. Everyone else who passes Access becomes a Member.
+- **Deactivated members** can neither verify nor set a password.
+- **Switched off in this mode:** emailed password reset, Google sign-in, invite accept and join accept (410). The
+  shared join link panel is hidden.
+- **Off switch:** delete either secret. Invite links, the join link and the password sign-in work as before.
 
 ## Lifecycle
 

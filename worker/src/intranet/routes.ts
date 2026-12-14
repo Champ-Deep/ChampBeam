@@ -2,13 +2,15 @@
  * Intranet API: invite-only, review-gated file transfer (BRD v1.0). Port of backend/app/api/v1/intranet.py.
  *
  * Mounted at /api/v1/intranet. Every route needs a Better Auth session whose active org membership is
- * active (not deactivated) except: invite lookup/accept (they create the account) and the download-ticket
+ * active (not deactivated) except: invite and join-link lookup/accept (they create the account) and the download-ticket
  * GET (a 60-second HMAC ticket bound to user, org, transfer and kind; the membership is re-checked).
  */
 import { Hono } from "hono";
+import { setCookie } from "hono/cookie";
+import { makeSignature } from "better-auth/crypto";
 import { z } from "zod";
 import type { AppEnv, Ctx, Settings } from "../env";
-import { requireOrgMember } from "../auth/security";
+import { authOf, requireOrgMember } from "../auth/security";
 import { createAuth } from "../auth/betterAuth";
 import { HTTPError, httpError } from "../lib/errors";
 import { enforceLimit } from "../lib/ratelimit";
@@ -22,7 +24,9 @@ import { allocateFileShortCode } from "../services/content";
 import { clientIp } from "../lib/request";
 import * as C from "./constants";
 import { append, commit, verifyChain, type LogRow } from "./decisionLog";
-import { intranetAcceptInvite, inviteOut, normalizeEmail, type InviteRow } from "./invites";
+import { emailInDomain, intranetAcceptInvite, inviteOut, joinLinkOut, joinLinkStatus, liveInviteForEmail, normalizeEmail, type InviteRow, type JoinLinkRow } from "./invites";
+import { VERIFY_REQUIRED_DETAIL, accessIdentity, type AccessIdentity } from "./cfAccess";
+import { applyRoleRules, listRoleRules, parseRulePattern, type RoleRuleRow } from "./roleRules";
 import * as T from "./transfers";
 import { TransferError, type TransferRow } from "./transfers";
 import { scanTransfer } from "./scan";
@@ -253,6 +257,7 @@ router.get("/me", async (c) => {
   return c.json({
     user: { user_id: a.userId, email: a.email, full_name: a.fullName },
     organization: { id: a.orgId, name: a.orgName, slug: a.orgSlug },
+    sign_in: s.intranetAccessMode ? "access" : "password",
     is_admin: a.isAdmin,
     is_reviewer: a.isReviewer,
     settings: settingsOut(review),
@@ -388,6 +393,85 @@ router.patch("/members/:user_id", async (c) => {
 });
 
 // ---------------------------------------------------------------------------
+// Role rules
+// ---------------------------------------------------------------------------
+
+const RoleRuleCreate = z.object({
+  pattern: z.string().trim().min(3).max(320),
+  admin: z.boolean().default(false),
+  reviewer: z.boolean().default(false),
+});
+
+function roleRuleOut(r: RoleRuleRow) {
+  return { id: r.id, pattern: r.pattern, kind: r.kind, admin: !!r.make_admin, reviewer: !!r.make_reviewer, created_at: r.created_at };
+}
+
+router.get("/role-rules", async (c) => {
+  const a = await requireAdmin(c);
+  return c.json((await listRoleRules(c.env.DB, a.orgId)).map(roleRuleOut));
+});
+
+router.post("/role-rules", async (c) => {
+  const a = await requireAdmin(c);
+  const data = await parseJson(c, RoleRuleCreate);
+  const parsed = parseRulePattern(data.pattern);
+  if (!parsed) httpError(422, "Enter an email address, a domain such as championsmail.com, or a pattern with * such as it.*@championsmail.com.");
+  if (!data.admin && !data.reviewer) httpError(422, "Choose what the rule gives: Admin, Reviewer or both.");
+  if (data.admin && parsed.kind === "pattern") httpError(422, "Admin rules need an exact email or a domain, not a * pattern.");
+  const d1 = c.env.DB;
+  const exists = await d1.prepare("SELECT 1 FROM org_role_rules WHERE organization_id = ?1 AND pattern = ?2").bind(a.orgId, parsed.pattern).first();
+  if (exists) httpError(409, "There is already a rule for this. Delete it first to change it.");
+  const rule: RoleRuleRow = {
+    id: crypto.randomUUID(),
+    organization_id: a.orgId,
+    pattern: parsed.pattern,
+    kind: parsed.kind,
+    make_admin: data.admin ? 1 : 0,
+    make_reviewer: data.reviewer ? 1 : 0,
+    created_by_user_id: a.userId,
+    created_at: nowIso(),
+  };
+  const guard = d1
+    .prepare(
+      `INSERT INTO org_role_rules (id, organization_id, pattern, kind, make_admin, make_reviewer, created_by_user_id, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+    )
+    .bind(rule.id, rule.organization_id, rule.pattern, rule.kind, rule.make_admin, rule.make_reviewer, rule.created_by_user_id, rule.created_at);
+  await commit(d1, {
+    guard,
+    logs: [
+      {
+        organizationId: a.orgId,
+        event: C.EVENT_ROLE_RULE_CREATED,
+        actorType: C.ACTOR_HUMAN,
+        actorId: a.userId,
+        detail: { role_rule_id: rule.id, pattern: rule.pattern, kind: rule.kind, admin: data.admin, reviewer: data.reviewer },
+      },
+    ],
+  });
+  return c.json(roleRuleOut(rule), 201);
+});
+
+router.delete("/role-rules/:id", async (c) => {
+  const a = await requireAdmin(c);
+  const d1 = c.env.DB;
+  const id = c.req.param("id");
+  const rule = await d1.prepare("SELECT * FROM org_role_rules WHERE id = ?1 AND organization_id = ?2").bind(id, a.orgId).first<RoleRuleRow>();
+  if (!rule) httpError(404, "Rule not found.");
+  const guard = d1.prepare("DELETE FROM org_role_rules WHERE id = ?1").bind(id);
+  await commit(d1, {
+    guard,
+    logs: [{ organizationId: a.orgId, event: C.EVENT_ROLE_RULE_DELETED, actorType: C.ACTOR_HUMAN, actorId: a.userId, detail: { role_rule_id: id, pattern: rule.pattern } }],
+  });
+  return c.json({ deleted: true });
+});
+
+router.post("/role-rules/apply", async (c) => {
+  const a = await requireAdmin(c);
+  return c.json({ updated: await applyRoleRules(c.env.DB, a.orgId) });
+});
+
+// ---------------------------------------------------------------------------
 // Invites (ACC-1 to ACC-3)
 // ---------------------------------------------------------------------------
 
@@ -397,10 +481,12 @@ const InviteCreate = z.object({
   is_reviewer: z.boolean().default(false),
 });
 
-function inviteUrl(c: Ctx, token: string): string {
+function appUrl(c: Ctx, path: string, token: string): string {
   const base = (c.var.settings.frontendUrl || new URL(c.req.url).origin).replace(/\/+$/, "");
-  return `${base}/accept-invite?token=${encodeURIComponent(token)}`;
+  return `${base}${path}?token=${encodeURIComponent(token)}`;
 }
+
+const inviteUrl = (c: Ctx, token: string) => appUrl(c, "/accept-invite", token);
 
 router.get("/invites", async (c) => {
   const a = await requireAdmin(c);
@@ -499,14 +585,16 @@ const AcceptBody = z.object({
 });
 
 /** Public: redeem an invite. Creates the account through Better Auth and signs the person in. */
-router.post("/invites/accept", async (c) => {
-  const data = await parseJson(c, AcceptBody);
-  const inv = await liveInviteByToken(c, data.token);
-  const user = await c.env.DB.prepare("SELECT 1 FROM users WHERE lower(email) = ?1").bind(inv.email).first();
+async function refuseExistingAccount(d1: D1Database, email: string): Promise<void> {
+  const user = await d1.prepare("SELECT 1 FROM users WHERE lower(email) = ?1").bind(email).first();
   if (user) httpError(409, "An account with this email already exists. Sign in instead.");
+}
+
+async function signUpInvited(c: Ctx, inv: InviteRow, name: string, password: string): Promise<Response> {
+  await refuseExistingAccount(c.env.DB, inv.email);
   const auth = createAuth(c.env, c.var.db, undefined, { inviteEmail: inv.email });
   const res = await auth.api.signUpEmail({
-    body: { email: inv.email, password: data.password, name: data.name },
+    body: { email: inv.email, password, name },
     headers: c.req.raw.headers,
     asResponse: true,
   });
@@ -521,6 +609,325 @@ router.post("/invites/accept", async (c) => {
       .run();
   }
   return res;
+}
+
+function refuseInAccessMode(c: Ctx): void {
+  if (c.var.settings.intranetAccessMode) httpError(410, VERIFY_REQUIRED_DETAIL);
+}
+
+router.post("/invites/accept", async (c) => {
+  refuseInAccessMode(c);
+  const data = await parseJson(c, AcceptBody);
+  const inv = await liveInviteByToken(c, data.token);
+  return signUpInvited(c, inv, data.name, data.password);
+});
+
+// ---------------------------------------------------------------------------
+// Shared join link
+// ---------------------------------------------------------------------------
+
+const JOIN_LINK_DEFAULT_DAYS = 30;
+const JOIN_LINK_MAX_DAYS = 90;
+const JOIN_INVITE_TTL_MS = 3_600_000;
+const DOMAIN = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
+
+const JoinLinkCreate = z.object({
+  email_domain: z.string().trim().toLowerCase().regex(DOMAIN).max(253).nullish(),
+  expires_in_days: z.number().int().min(1).max(JOIN_LINK_MAX_DAYS).nullish(),
+});
+
+async function activeJoinLink(d1: D1Database, orgId: string): Promise<JoinLinkRow | null> {
+  return d1
+    .prepare("SELECT * FROM org_join_links WHERE organization_id = ?1 AND revoked_at IS NULL AND expires_at > ?2 ORDER BY created_at DESC LIMIT 1")
+    .bind(orgId, nowIso())
+    .first<JoinLinkRow>();
+}
+
+router.get("/join-link", async (c) => {
+  const a = await requireAdmin(c);
+  const link = await activeJoinLink(c.env.DB, a.orgId);
+  return c.json({ active: link ? joinLinkOut(link) : null });
+});
+
+router.post("/join-link", async (c) => {
+  const a = await requireAdmin(c);
+  const data = await parseJson(c, JoinLinkCreate);
+  const domain = data.email_domain ?? normalizeEmail(a.email).split("@")[1] ?? "";
+  if (!DOMAIN.test(domain)) httpError(422, "Give the email domain people must sign up with, for example championsmail.com.");
+  const d1 = c.env.DB;
+  const now = nowIso();
+  const token = tokenUrlsafe(32);
+  const link: JoinLinkRow = {
+    id: crypto.randomUUID(),
+    organization_id: a.orgId,
+    token_hash: await sha256Hex(token),
+    email_domain: domain,
+    created_by_user_id: a.userId,
+    created_at: now,
+    expires_at: new Date(Date.now() + (data.expires_in_days ?? JOIN_LINK_DEFAULT_DAYS) * 86_400_000).toISOString(),
+    revoked_at: null,
+    uses: 0,
+  };
+  await d1.prepare("UPDATE org_join_links SET revoked_at = ?2 WHERE organization_id = ?1 AND revoked_at IS NULL").bind(a.orgId, now).run();
+  const guard = d1
+    .prepare(
+      `INSERT INTO org_join_links (id, organization_id, token_hash, email_domain, created_by_user_id, created_at, expires_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
+    )
+    .bind(link.id, link.organization_id, link.token_hash, link.email_domain, link.created_by_user_id, link.created_at, link.expires_at);
+  await commit(d1, {
+    guard,
+    logs: [
+      {
+        organizationId: a.orgId,
+        event: C.EVENT_JOIN_LINK_CREATED,
+        actorType: C.ACTOR_HUMAN,
+        actorId: a.userId,
+        detail: { join_link_id: link.id, email_domain: domain, expires_at: link.expires_at },
+      },
+    ],
+  });
+  return c.json({ ...joinLinkOut(link), token, join_url: appUrl(c, "/join", token) }, 201);
+});
+
+router.delete("/join-link", async (c) => {
+  const a = await requireAdmin(c);
+  const d1 = c.env.DB;
+  const link = await activeJoinLink(d1, a.orgId);
+  if (link) {
+    const guard = d1.prepare("UPDATE org_join_links SET revoked_at = ?2 WHERE id = ?1 AND revoked_at IS NULL").bind(link.id, nowIso());
+    await commit(d1, { guard, logs: [{ organizationId: a.orgId, event: C.EVENT_JOIN_LINK_REVOKED, actorType: C.ACTOR_HUMAN, actorId: a.userId, detail: { join_link_id: link.id } }] });
+  }
+  return c.json({ active: null });
+});
+
+async function liveJoinLinkByToken(c: Ctx, token: string): Promise<JoinLinkRow> {
+  await enforceLimit(c.env.DB, `intranet_invite_rl:${clientIp(c) ?? "-"}`, 20, 600, "Too many attempts. Try again later.");
+  const link = token ? await c.env.DB.prepare("SELECT * FROM org_join_links WHERE token_hash = ?1").bind(await sha256Hex(token)).first<JoinLinkRow>() : null;
+  if (!link) httpError(404, "This join link is not valid.");
+  const status = joinLinkStatus(link);
+  if (status !== "active") httpError(410, `This join link is ${status}. Ask an Admin for a new one.`);
+  return link;
+}
+
+router.get("/join/lookup", async (c) => {
+  const { token } = parseQuery(c, z.object({ token: z.string().min(10).max(200) }));
+  const link = await liveJoinLinkByToken(c, token);
+  const org = await c.env.DB.prepare("SELECT name FROM organizations WHERE id = ?1").bind(link.organization_id).first<{ name: string | null }>();
+  return c.json({ organization: org?.name ?? null, email_domain: link.email_domain, expires_at: link.expires_at });
+});
+
+const JoinBody = AcceptBody.extend({
+  email: z.string().min(3).max(320).regex(/^[^@\s]+@[^@\s]+\.[^@\s]+$/),
+});
+
+async function issueSystemInvite(
+  d1: D1Database,
+  opts: { orgId: string; email: string; invitedBy: string | null; actorId: string; detail: Record<string, unknown> },
+): Promise<InviteRow> {
+  const now = nowIso();
+  const inv: InviteRow = {
+    id: crypto.randomUUID(),
+    organization_id: opts.orgId,
+    email: opts.email,
+    role: "member",
+    is_reviewer: 0,
+    token_hash: await sha256Hex(tokenUrlsafe(32)),
+    invited_by_user_id: opts.invitedBy,
+    created_at: now,
+    expires_at: new Date(Date.now() + JOIN_INVITE_TTL_MS).toISOString(),
+    revoked_at: null,
+    accepted_at: null,
+  };
+  await d1.prepare("UPDATE org_invites SET revoked_at = ?3 WHERE organization_id = ?1 AND email = ?2 AND revoked_at IS NULL AND accepted_at IS NULL").bind(opts.orgId, opts.email, now).run();
+  const guard = d1
+    .prepare(
+      `INSERT INTO org_invites (id, organization_id, email, role, is_reviewer, token_hash, invited_by_user_id, created_at, expires_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
+    )
+    .bind(inv.id, inv.organization_id, inv.email, inv.role, inv.is_reviewer, inv.token_hash, inv.invited_by_user_id, inv.created_at, inv.expires_at);
+  await commit(d1, {
+    guard,
+    logs: [
+      {
+        organizationId: opts.orgId,
+        event: C.EVENT_INVITED,
+        actorType: C.ACTOR_SYSTEM,
+        actorId: opts.actorId,
+        detail: { invite_id: inv.id, role: inv.role, is_reviewer: false, email_sha256: await sha256Hex(opts.email), ...opts.detail },
+      },
+    ],
+  });
+  return inv;
+}
+
+async function dropInvite(d1: D1Database, id: string): Promise<void> {
+  await d1.prepare("UPDATE org_invites SET revoked_at = ?2 WHERE id = ?1 AND accepted_at IS NULL AND revoked_at IS NULL").bind(id, nowIso()).run();
+}
+
+router.post("/join/accept", async (c) => {
+  refuseInAccessMode(c);
+  const data = await parseJson(c, JoinBody);
+  const link = await liveJoinLinkByToken(c, data.token);
+  const email = normalizeEmail(data.email);
+  if (!emailInDomain(email, link.email_domain)) httpError(422, `Use your @${link.email_domain} work email.`);
+  const d1 = c.env.DB;
+  await refuseExistingAccount(d1, email);
+  const inv = await issueSystemInvite(d1, {
+    orgId: link.organization_id,
+    email,
+    invitedBy: link.created_by_user_id,
+    actorId: `join_link:${link.id}`,
+    detail: { join_link_id: link.id },
+  });
+  let res: Response;
+  try {
+    res = await signUpInvited(c, inv, data.name, data.password);
+  } catch (err) {
+    await dropInvite(d1, inv.id);
+    throw err;
+  }
+  if (!res.ok) {
+    await dropInvite(d1, inv.id);
+    return res;
+  }
+  await d1.prepare("UPDATE org_join_links SET uses = uses + 1 WHERE id = ?1").bind(link.id).run();
+  return res;
+});
+
+// ---------------------------------------------------------------------------
+// Email verification through Cloudflare Access, then a password
+// ---------------------------------------------------------------------------
+
+const ACCESS_ACTOR = "cloudflare_access";
+const DEACTIVATED_DETAIL = "Your access has been deactivated.";
+const VERIFY_FRESH_SECONDS = 15 * 60;
+const STALE_DETAIL = "Your email check is more than 15 minutes old. Verify your email again.";
+
+async function accessOrgId(d1: D1Database, settings: Settings): Promise<string> {
+  const first = [...settings.intranetOrgIdSet][0];
+  const row = first ? await d1.prepare("SELECT id FROM organizations WHERE id = ?1 OR slug = ?1").bind(first).first<{ id: string }>() : null;
+  if (!row) httpError(503, "The intranet organization is not configured (INTRANET_ORG_IDS).");
+  return row.id;
+}
+
+async function verifiedIdentity(c: Ctx): Promise<AccessIdentity> {
+  if (!c.var.settings.intranetAccessMode) httpError(404, "Not Found");
+  const identity = await accessIdentity(c);
+  if (!identity) httpError(403, VERIFY_REQUIRED_DETAIL);
+  await enforceLimit(c.env.DB, `intranet_verify_rl:${identity.email}`, 30, 600, "Too many attempts. Try again later.");
+  return identity;
+}
+
+const isFresh = (identity: AccessIdentity) => Date.now() / 1000 - identity.issuedAt <= VERIFY_FRESH_SECONDS;
+
+interface AccountState {
+  user: { id: string; is_active: number | null } | null;
+  isMember: boolean;
+  invite: InviteRow | null;
+  hasPassword: boolean;
+  refused: string | null;
+}
+
+function signupDomainDetail(domains: string[]): string {
+  const list = domains.map((d) => `@${d}`).join(", ");
+  return `Sign-up is limited to ${list} work emails. Ask an Admin to invite you.`;
+}
+
+async function accountState(d1: D1Database, settings: Settings, orgId: string, email: string): Promise<AccountState> {
+  const user = await d1.prepare("SELECT id, is_active FROM users WHERE lower(email) = ?1").bind(email).first<{ id: string; is_active: number | null }>();
+  const membership = user
+    ? await d1.prepare("SELECT deactivated_at FROM organization_memberships WHERE organization_id = ?1 AND user_id = ?2").bind(orgId, user.id).first<{ deactivated_at: string | null }>()
+    : null;
+  const invite = membership ? null : await liveInviteForEmail(d1, email);
+  const hasPassword = user
+    ? !!(await d1.prepare("SELECT 1 FROM account WHERE user_id = ?1 AND provider_id = 'credential' AND password IS NOT NULL").bind(user.id).first())
+    : false;
+  const domains = settings.intranetSignupDomainList;
+  let refused: string | null = null;
+  if (user?.is_active === 0 || membership?.deactivated_at) refused = DEACTIVATED_DETAIL;
+  else if (!membership && !invite && domains.length && !domains.some((d) => emailInDomain(email, d))) refused = signupDomainDetail(domains);
+  return { user, isMember: !!membership, invite, hasPassword, refused };
+}
+
+async function ensureVerifiedAccount(c: Ctx, email: string): Promise<{ userId: string; orgId: string; hasPassword: boolean }> {
+  const d1 = c.env.DB;
+  const orgId = await accessOrgId(d1, c.var.settings);
+  const state = await accountState(d1, c.var.settings, orgId, email);
+  if (state.refused) httpError(403, state.refused);
+  let user = state.user;
+  if (!state.isMember) {
+    const existing = state.invite;
+    const inv = existing ?? (await issueSystemInvite(d1, { orgId, email, invitedBy: null, actorId: ACCESS_ACTOR, detail: { via: ACCESS_ACTOR } }));
+    try {
+      if (!user) {
+        const ctx = await createAuth(c.env, c.var.db, undefined, { inviteEmail: email }).$context;
+        const created = await ctx.internalAdapter.createUser({ email, name: email.split("@")[0]!, emailVerified: true }, { method: ACCESS_ACTOR });
+        user = { id: created.id, is_active: 1 };
+      }
+      await intranetAcceptInvite(d1, user.id, email);
+    } catch (err) {
+      if (!existing) await dropInvite(d1, inv.id);
+      throw err;
+    }
+  }
+  await d1.prepare("UPDATE users SET email_verified = 1 WHERE id = ?1 AND email_verified = 0").bind(user!.id).run();
+  return { userId: user!.id, orgId, hasPassword: state.hasPassword };
+}
+
+router.get("/access", (c) => c.json({ enabled: c.var.settings.intranetAccessMode }));
+
+router.get("/verify/status", async (c) => {
+  if (!c.var.settings.intranetAccessMode) httpError(404, "Not Found");
+  const identity = await accessIdentity(c);
+  if (!identity) return c.json({ email: null });
+  const state = await accountState(c.env.DB, c.var.settings, await accessOrgId(c.env.DB, c.var.settings), identity.email);
+  return c.json({
+    email: identity.email,
+    has_account: state.isMember,
+    has_password: state.isMember && state.hasPassword,
+    fresh: isFresh(identity),
+    refused: state.refused,
+  });
+});
+
+router.post("/verify/start", async (c) => {
+  const identity = await verifiedIdentity(c);
+  const account = await ensureVerifiedAccount(c, identity.email);
+  return c.json({ email: identity.email, has_password: account.hasPassword, fresh: isFresh(identity) });
+});
+
+const PasswordBody = z.object({ password: z.string().min(8).max(128) });
+
+router.post("/verify/password", async (c) => {
+  const identity = await verifiedIdentity(c);
+  const { password } = await parseJson(c, PasswordBody);
+  if (!isFresh(identity)) httpError(401, STALE_DETAIL);
+  const { userId, orgId, hasPassword } = await ensureVerifiedAccount(c, identity.email);
+  const d1 = c.env.DB;
+  const ctx = await authOf(c).$context;
+  const hash = await ctx.password.hash(password);
+  if (await ctx.internalAdapter.findCredentialAccount(userId)) await ctx.internalAdapter.updatePassword(userId, hash);
+  else await ctx.internalAdapter.linkAccount({ userId, providerId: "credential", accountId: userId, password: hash });
+  await d1.prepare("DELETE FROM session WHERE user_id = ?1").bind(userId).run();
+  await append(d1, {
+    organizationId: orgId,
+    event: C.EVENT_PASSWORD_SET,
+    actorType: C.ACTOR_HUMAN,
+    actorId: userId,
+    detail: { first: !hasPassword, via: ACCESS_ACTOR },
+  });
+  const session = await ctx.internalAdapter.createSession(userId);
+  const { name, attributes } = ctx.authCookies.sessionToken;
+  setCookie(c, name, `${session.token}.${await makeSignature(session.token, ctx.secret)}`, {
+    path: attributes.path ?? "/",
+    domain: attributes.domain,
+    httpOnly: true,
+    secure: !!attributes.secure,
+    sameSite: "Lax",
+    maxAge: ctx.sessionConfig.expiresIn,
+  });
+  return c.json({ email: identity.email });
 });
 
 // ---------------------------------------------------------------------------
