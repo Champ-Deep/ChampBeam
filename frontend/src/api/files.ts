@@ -40,6 +40,9 @@ export interface FileInitRequest {
   domain_id?: string;
   intent?: 'download' | 'host';
   slug?: string;
+  /** Members to send the file to once it is finalized (user ids or emails, same organization). */
+  send_to?: string[];
+  note?: string;
 }
 
 export interface FileInitResponse {
@@ -140,8 +143,8 @@ export const filesApi = {
     });
   },
 
-  async finalize(fileId: string, ownerToken?: string | null): Promise<FileAsset> {
-    const response = await api.post<FileAsset>(
+  async finalize(fileId: string, ownerToken?: string | null): Promise<FileAsset & { deliveries?: { delivery_id: string }[] }> {
+    const response = await api.post<FileAsset & { deliveries?: { delivery_id: string }[] }>(
       `/files/${fileId}/finalize`,
       ownerToken ? { owner_token: ownerToken } : {},
     );

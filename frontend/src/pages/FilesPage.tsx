@@ -25,7 +25,9 @@ import {
   X,
   GripVertical,
   CheckSquare,
+  Send,
 } from 'lucide-react';
+import { SendToMemberDialog } from '../components/SendToMember';
 import {
   Badge,
   Button,
@@ -91,6 +93,8 @@ export function FilesPage() {
 
 function ManageFiles() {
   const confirm = useConfirm();
+  const { inOrg } = useOrgContext();
+  const [sendingFile, setSendingFile] = useState<FileAsset | null>(null);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [progress, setProgress] = useState<number | null>(null);
@@ -453,6 +457,7 @@ function ManageFiles() {
   return (
     <div className="cb-workspace cb-share-list max-w-7xl mx-auto py-8 px-4">
       <PageHeader title="Files" lede="Download-only shares. Hosted HTML, images, video and PDFs are in Pages. Drag files onto a folder to file them." />
+      {sendingFile && <SendToMemberDialog file={sendingFile} onClose={() => setSendingFile(null)} />}
 
       {listError && <div role="alert"><p>{apiErrorDetail(listError) ?? 'Files could not load. No empty list is inferred.'}</p><Button onClick={() => void refetch()}>Retry files</Button></div>}
       <Card className="mb-6">
@@ -680,6 +685,8 @@ function ManageFiles() {
                     onDragEnd={handleDragEnd}
                     onCopy={() => copyUrl(f.serve_url)}
                     onAnalytics={() => navigate(`/files/${f.id}/analytics`)}
+                    canSend={inOrg}
+                    onSend={() => setSendingFile(f)}
                     onDelete={async () => {
                       if (!(await confirm({ message: `Remove ${f.filename}? Existing links will stop working.`, confirmLabel: 'Remove' }))) {
                         return;
@@ -712,6 +719,8 @@ interface FileRowProps {
   onCopy: () => void;
   onAnalytics: () => void;
   onDelete: () => void;
+  canSend: boolean;
+  onSend: () => void;
 }
 
 function FileRow({
@@ -729,6 +738,8 @@ function FileRow({
   onCopy,
   onAnalytics,
   onDelete,
+  canSend,
+  onSend,
 }: FileRowProps) {
   const Icon = KIND_ICON[file.kind] ?? FileIcon;
   const lastOpened = file.last_viewed_at
@@ -855,6 +866,16 @@ function FileRow({
           </div>
         </div>
         <div className="flex items-center gap-2 flex-shrink-0">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onSend}
+            disabled={!canSend || file.status !== 'active'}
+            leftIcon={<Send className="h-4 w-4" />}
+            title={!canSend ? 'Sending to members needs an organization. Join or select one first.' : file.status !== 'active' ? 'Available once the upload has finished.' : 'Send to a member of your organization'}
+          >
+            Send
+          </Button>
           <Button
             variant="ghost"
             size="sm"

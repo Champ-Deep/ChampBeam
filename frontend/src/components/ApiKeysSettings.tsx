@@ -17,6 +17,7 @@ export function ApiKeysSettings() {
   const confirm = useConfirm();
   const queryClient = useQueryClient();
   const [name, setName] = useState('');
+  const [inboxOnly, setInboxOnly] = useState(false);
   const [createdKey, setCreatedKey] = useState<ApiKeyCreated | null>(null);
 
   const { data: keys = [], isLoading, error, refetch } = useQuery<ApiKeySummary[]>({
@@ -25,7 +26,7 @@ export function ApiKeysSettings() {
   });
 
   const createMutation = useMutation({
-    mutationFn: (keyName: string) => apiKeysApi.create(keyName),
+    mutationFn: (keyName: string) => apiKeysApi.create(keyName, inboxOnly ? ['inbox:read'] : []),
     onSuccess: (created) => {
       setCreatedKey(created);
       setName('');
@@ -102,6 +103,10 @@ export function ApiKeysSettings() {
             Create key
           </Button>
         </div>
+        <label className="mt-3 flex items-start gap-2 text-sm text-slate-700">
+          <input type="checkbox" checked={inboxOnly} onChange={(e) => setInboxOnly(e.target.checked)} className="mt-0.5 h-4 w-4 rounded border-gray-300" />
+          <span>Received files only (inbox:read). The key can list, download and acknowledge files members send you, and nothing else. Use this for an email agent.</span>
+        </label>
 
         {createdKey && (
           <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-4">
@@ -139,6 +144,7 @@ export function ApiKeysSettings() {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="font-medium text-slate-900 truncate">{key.name}</span>
+                    {key.scopes?.includes('inbox:read') && <Badge variant="info">Received files only</Badge>}
                     {key.revoked_at ? (
                       <Badge variant="danger">Revoked</Badge>
                     ) : (

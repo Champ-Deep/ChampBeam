@@ -47,6 +47,7 @@ import {
   writeStream,
 } from "../lib/storage";
 import { isoUtc, nowIso, secondsFromNow } from "../lib/time";
+import { NOTE_MAX, createDeliveries, resolveRecipients, senderOrgId } from "../services/deliveries";
 import { parseQuery, qInt, qStr } from "../lib/validate";
 import {
   GUEST_KIND_CAP_BYTES,
@@ -85,6 +86,9 @@ const FileInit = z.object({
   intent: z.enum(["download", "host"]).nullable().optional(),
   /** Hosted shares only: the address the sender chose; omitted = derived from the filename. */
   slug: z.string().max(80).nullable().optional(),
+  /** Members to send the file to once it is finalized: user ids or emails, same org as the sender. */
+  send_to: z.array(z.string().min(1).max(320)).max(50).nullable().optional(),
+  note: z.string().max(NOTE_MAX).nullable().optional(),
 });
 
 const FileFinalizeRequest = z.object({ owner_token: z.string().nullable().optional() });
@@ -177,6 +181,14 @@ router.post("/", async (c) => {
     assertCanShare(user);
   }
 
+  let pendingSend: { org_id: string; recipients: string[]; note: string | null } | null = null;
+  if (data.send_to?.length) {
+    if (!user) httpError(400, "Sign in to send files to members.");
+    const orgId = await senderOrgId(c.env.DB, user);
+    const recipients = await resolveRecipients(c.env.DB, orgId, data.send_to);
+    pendingSend = { org_id: orgId, recipients: recipients.map((r) => r.user_id), note: data.note?.trim() || null };
+  }
+
   // Worker-proxied uploads are bounded by the plan's request-body limit.
   if (!backendIsS3(settings) && data.size_bytes > settings.workerUploadMaxBytes) {
     httpError(413, `Uploads are capped at ${Math.floor(settings.workerUploadMaxBytes / MB)} MB on this deployment.`);
@@ -243,6 +255,7 @@ router.post("/", async (c) => {
     createdAt: nowIso(),
     expiresAt,
     ownerTokenHash,
+    pendingSend,
   });
   } catch (err) {
     if (isUniqueViolation(err)) httpError(409, "That slug is already taken.");
@@ -281,7 +294,7 @@ router.post("/:file_id/finalize", async (c) => {
   // Going live on an org domain needs current share authority there, like PUT /content and /access.
   if (user) await assertDomainEditable(db, user, asset.domainId);
 
-  if (asset.status === FILE_STATUS_ACTIVE) return c.json(await fileResponse(db, settings, asset));
+  if (asset.status === FILE_STATUS_ACTIVE) return c.json({ ...(await fileResponse(db, settings, asset)), deliveries: await deliverPending(c, asset) });
   if (asset.status !== FILE_STATUS_PENDING_UPLOAD && asset.status !== FILE_STATUS_FAILED) {
     httpError(409, `Cannot finalize from status '${asset.status}'.`);
   }
@@ -305,8 +318,19 @@ router.post("/:file_id/finalize", async (c) => {
   await db.update(fileAssets).set({ status: FILE_STATUS_ACTIVE }).where(eq(fileAssets.id, asset.id));
   asset.status = FILE_STATUS_ACTIVE;
   background(c, () => computeSha256Async(c.env.FILES, db, asset.id, asset.storageKey), "sha256");
-  return c.json(await fileResponse(db, settings, asset));
+  return c.json({ ...(await fileResponse(db, settings, asset)), deliveries: await deliverPending(c, asset) });
 });
+
+/** Create the deliveries named at upload (send_to), now that the bytes exist. Members who left meanwhile are skipped. */
+async function deliverPending(c: Ctx, asset: { id: string; userId: string | null; pendingSend: { org_id: string; recipients: string[]; note: string | null } | null }) {
+  const pending = asset.pendingSend;
+  if (!pending || !asset.userId) return [];
+  const claimed = await c.env.DB.prepare("UPDATE file_assets SET pending_send = NULL WHERE id = ?1 AND pending_send IS NOT NULL").bind(asset.id).run();
+  if (!claimed.meta.changes) return [];
+  const recipients = await resolveRecipients(c.env.DB, pending.org_id, pending.recipients, { strict: false });
+  const made = await createDeliveries(c.env.DB, { fileId: asset.id, orgId: pending.org_id, senderUserId: asset.userId, recipients, note: pending.note });
+  return made.map((m) => ({ delivery_id: m.id, recipient: m.recipient, created_at: isoUtc(m.createdAt) }));
+}
 
 /**
  * Receive raw bytes when uploads are proxied through the Worker (no presigned

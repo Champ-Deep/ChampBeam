@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
-import { Link2, BarChart3, FolderOpen, Menu, X, Settings, FileText, Globe, Library, Users, Radio } from 'lucide-react';
+import { Link2, BarChart3, FolderOpen, Menu, X, Settings, FileText, Globe, Library, Users, Radio, Inbox } from 'lucide-react';
 
 import { clsx } from 'clsx';
 import { LandingNav } from '../landing/LandingNav';
@@ -29,6 +29,7 @@ const navLinks: NavLink[] = [
   { to: '/', label: 'Generator', icon: Link2 },
   { to: '/links', label: 'Links', icon: FolderOpen, requiresAuth: true },
   { to: '/files', label: 'Files', icon: FileText, requiresAuth: true },
+  { to: '/received', label: 'Received', icon: Inbox, requiresAuth: true, requiresOrg: 'member' },
   { to: '/pages', label: 'Pages', icon: Globe, requiresAuth: true },
   { to: '/vault', label: 'Vault', icon: Radio, requiresAuth: true, requiresVault: true },
   { to: '/library', label: 'Library', icon: Library, requiresAuth: true, requiresOrg: 'member' },

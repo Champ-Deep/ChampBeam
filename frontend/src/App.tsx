@@ -18,6 +18,7 @@ const LinkAnalyticsPage = lazy(() => import('./pages/LinkAnalyticsPage').then((m
 const CampaignDetailPage = lazy(() => import('./pages/CampaignDetailPage').then((m) => ({ default: m.CampaignDetailPage })));
 const CampaignComparisonPage = lazy(() => import('./pages/CampaignComparisonPage').then((m) => ({ default: m.CampaignComparisonPage })));
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const ReceivedPage = lazy(() => import('./pages/ReceivedPage').then((m) => ({ default: m.ReceivedPage })));
 const FilesPage = lazy(() => import('./pages/FilesPage').then((m) => ({ default: m.FilesPage })));
 const FileAnalyticsPage = lazy(() => import('./pages/FileAnalyticsPage').then((m) => ({ default: m.FileAnalyticsPage })));
 const PagesPage = lazy(() => import('./pages/PagesPage').then((m) => ({ default: m.PagesPage })));
@@ -114,6 +115,7 @@ export default function App() {
                 <Route path="/campaigns/compare" element={<ProtectedRoute><CampaignComparisonPage /></ProtectedRoute>} />
                 <Route path="/campaigns/:campaignName" element={<ProtectedRoute><CampaignDetailPage /></ProtectedRoute>} />
                 <Route path="/files" element={<ProtectedRoute><FilesPage /></ProtectedRoute>} />
+                <Route path="/received" element={<ProtectedRoute><ReceivedPage /></ProtectedRoute>} />
                 <Route path="/files/:fileId/analytics" element={<ProtectedRoute><FileAnalyticsPage /></ProtectedRoute>} />
                 <Route path="/pages" element={<ProtectedRoute><PagesPage /></ProtectedRoute>} />
                 <Route path="/pages/:pageId/analytics" element={<ProtectedRoute><PageAnalyticsPage /></ProtectedRoute>} />

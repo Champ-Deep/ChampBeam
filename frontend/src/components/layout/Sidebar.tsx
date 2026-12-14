@@ -4,7 +4,7 @@ import { NotificationsTray } from '../ui/NotificationsTray';
 import { Link, useLocation } from 'react-router-dom';
 import {
   Zap, Link2, FileText, Globe, Library, Users, BarChart3, Settings, Radio,
-  Menu, X,
+  Menu, X, Inbox,
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useQuery } from '@tanstack/react-query';
@@ -15,6 +15,7 @@ import { Logo } from '../ui/Logo';
 import { useClickNotifications } from '../../hooks/useClickNotifications';
 import { useOrgContext } from '../../hooks/useOrgContext';
 import { champvaultApi } from '../../api/champvault';
+import { deliveriesApi } from '../../api/deliveries';
 
 
 interface NavItem {
@@ -74,6 +75,13 @@ export function Sidebar() {
   // Counts share the pages' query keys, so these are cache hits once a page has
   // loaded and they refresh together.
   const { files, pages, links } = useShareLists(!!isSignedIn);
+  const newReceived = useQuery({
+    queryKey: ['deliveries-inbox', 'new'],
+    queryFn: () => deliveriesApi.inbox({ status: 'new', limit: 200 }),
+    enabled: !!isSignedIn && inOrg,
+    refetchInterval: 60_000,
+    retry: false,
+  });
 
   // Close the mobile rail on navigation (adjust-state-during-render, no effect).
   const [lastPath, setLastPath] = useState(location.pathname);
@@ -85,6 +93,7 @@ export function Sidebar() {
   const items: NavItem[] = [
     { to: '/', label: 'Share', icon: Zap, end: true },
     { to: '/files', label: 'Files', icon: FileText, count: files.data?.length },
+    { to: '/received', label: 'Received', icon: Inbox, requiresOrg: 'member', count: newReceived.data?.length },
     { to: '/pages', label: 'Pages', icon: Globe, count: pages.data?.length },
     { to: '/vault', label: 'Vault', icon: Radio, requiresVault: true },
     { to: '/library', label: 'Library', icon: Library, requiresOrg: 'member' },

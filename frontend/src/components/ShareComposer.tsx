@@ -12,6 +12,8 @@ import { PAGE_CAP_MB, UPLOAD_CAPS_MB, UPLOAD_HINT } from '../config/uploadLimits
 import { formatBytes } from '../lib/format';
 
 import { ComposerInput, IntentControl } from './ComposerControls';
+import { MemberPicker, NoteField } from './SendToMember';
+import type { DeliveryPerson } from '../api/deliveries';
 const KINDS: Record<string, keyof typeof UPLOAD_CAPS_MB> = { 'text/html': 'html', 'application/pdf': 'pdf', 'image/jpeg': 'image', 'image/png': 'image', 'image/webp': 'image', 'image/gif': 'image', 'image/avif': 'image', 'image/svg+xml': 'image', 'video/mp4': 'video', 'video/webm': 'video', 'video/quicktime': 'video' };
 
 /** Preview the address the API will hand out, with the slug the user is editing. */
@@ -29,7 +31,7 @@ function previewAddress(publicUrl: string | null | undefined, slug: string): str
 }
 
 export function ShareComposer() {
-  const { profile, canShare, canReport, isSignedIn, isLoading, error: profileError } = useOrgContext();
+  const { profile, canShare, canReport, isSignedIn, isLoading, error: profileError, inOrg } = useOrgContext();
   const { userId, orgId } = useAuth();
   const layoutKey = `cb_composer_layout:${JSON.stringify([userId, orgId ?? null])}`;
   let loadingLayout: string | null = null;
@@ -51,6 +53,9 @@ export function ShareComposer() {
   const [result, setResult] = useState<{ url: string; kind: string; id: string } | null>(null);
   const [editing, setEditing] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [sendTo, setSendTo] = useState<DeliveryPerson[]>([]);
+  const [sendNote, setSendNote] = useState('');
+  const [sentCount, setSentCount] = useState(0);
   const headingId = useId();
 
   const domain = chosenDomain ?? profile?.share_host.default_domain_id ?? '';
@@ -74,7 +79,7 @@ export function ShareComposer() {
   try { const url = new URL(text.trim()); if (['http:', 'https:'].includes(url.protocol)) externalUrl = url.href; } catch { /* A paste may be HTML instead. */ }
 
   const reset = useCallback(() => {
-    setIntent('download'); setEditedSlug(null); setEditing(false); setError(''); setResult(null); setCopied(false);
+    setIntent('download'); setEditedSlug(null); setEditing(false); setError(''); setResult(null); setCopied(false); setSentCount(0);
   }, []);
   const selectFiles = useCallback((files: FileList | File[]) => {
     if (files.length !== 1) { setError('Choose one file at a time. Your current input has not changed.'); return; }
@@ -106,10 +111,13 @@ export function ShareComposer() {
         setResult({ url: created.public_url ?? created.url, kind: 'page', id: created.page_id });
       } else {
         const source = file ?? new File([text], 'page.html', { type: 'text/html' });
-        const upload = await filesApi.initUpload({ filename: source.name, content_type: source.type || 'application/octet-stream', size_bytes: source.size, intent, slug: intent === 'host' ? slug : undefined, domain_id: domain || undefined });
+        const recipients = intent === 'download' && inOrg ? sendTo.map((p) => p.user_id) : [];
+        const upload = await filesApi.initUpload({ filename: source.name, content_type: source.type || 'application/octet-stream', size_bytes: source.size, intent, slug: intent === 'host' ? slug : undefined, domain_id: domain || undefined, ...(recipients.length ? { send_to: recipients, note: sendNote.trim() || undefined } : {}) });
         await filesApi.uploadBytes(upload.presigned_put_url, source, upload.headers, upload.upload_via_backend, setProgress);
         const asset = await filesApi.finalize(upload.file_id, upload.owner_token);
         setResult({ url: asset.public_url ?? asset.serve_url, kind: asset.output_kind ?? 'file', id: asset.id });
+        setSentCount(asset.deliveries?.length ?? 0);
+        if (recipients.length) { setSendTo([]); setSendNote(''); }
       }
       await invalidateAssets(client);
     } catch (err) { setError((apiErrorDetail(err) ?? 'Could not publish. Your input is still here. Try again.').replace(/[\u2013\u2014]/g, '-')); }
@@ -152,11 +160,12 @@ export function ShareComposer() {
           {suggestion.error && <p role="alert">Could not check this domain or address. Choose an active domain. <button type="button" onClick={() => void suggestion.refetch()}>Retry address check</button></p>}
           {htmlHostTooLarge && <p role="alert">Hosted HTML is limited to {PAGE_CAP_MB} MB. Reduce the document or send it as a file.</p>}
         </>}
+        {intent === 'download' && inOrg && !result && <div className="cb-send-to space-y-3"><MemberPicker selected={sendTo} onChange={setSendTo} disabled={busy} />{sendTo.length > 0 && <NoteField value={sendNote} onChange={setSendNote} disabled={busy} />}</div>}
         {!result && <Button onClick={() => void publish()} disabled={busy || !validHost || htmlHostTooLarge || (intent === 'host' && (!slug.trim() || suggestion.isFetching || !!suggestion.error))}>{intent === 'host' ? 'Publish page' : 'Create download link'}</Button>}
       </> : text && <p role="status">Paste an http(s) URL or a complete HTML document, or choose a file.</p>}
     </fieldset>
     {busy && <p role="status">Uploading and publishing{progress ? `: ${progress}%` : '…'}</p>}
     {error && <p role="alert">{error}</p>}
-    {result && <div className="cb-result" role="status"><h3>{result.kind === 'page' ? 'Page published' : 'Download ready'}</h3><a href={result.url} target="_blank" rel="noreferrer">{result.url}</a><div className="cb-actions"><Button onClick={() => { void (async () => { try { await navigator.clipboard.writeText(result.url); setCopied(true); setError(''); } catch { setError('Clipboard unavailable. Select the address above and copy it manually.'); } })(); }}>{copied ? 'Address copied' : 'Copy address'}</Button><QrButton value={result.url} withLabel /><Link to={result.kind === 'page' ? '/pages' : '/files'}>Open {result.kind === 'page' ? 'Pages' : 'Files'}</Link><Link to={`/${result.kind === 'page' ? 'pages' : 'files'}/${result.id}/analytics`}>View analytics</Link></div></div>}
+    {result && <div className="cb-result" role="status"><h3>{result.kind === 'page' ? 'Page published' : 'Download ready'}</h3>{sentCount > 0 && <p>Sent to {sentCount} {sentCount === 1 ? 'member' : 'members'}. They find it under Received.</p>}<a href={result.url} target="_blank" rel="noreferrer">{result.url}</a><div className="cb-actions"><Button onClick={() => { void (async () => { try { await navigator.clipboard.writeText(result.url); setCopied(true); setError(''); } catch { setError('Clipboard unavailable. Select the address above and copy it manually.'); } })(); }}>{copied ? 'Address copied' : 'Copy address'}</Button><QrButton value={result.url} withLabel /><Link to={result.kind === 'page' ? '/pages' : '/files'}>Open {result.kind === 'page' ? 'Pages' : 'Files'}</Link><Link to={`/${result.kind === 'page' ? 'pages' : 'files'}/${result.id}/analytics`}>View analytics</Link></div></div>}
   </section>;
 }

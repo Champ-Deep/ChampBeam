@@ -10,7 +10,7 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import type { AppEnv, Ctx } from "../env";
 import type { TokenData } from "../auth/security";
-import { requireSessionAuth } from "../auth/security";
+import { API_KEY_SCOPES, requireSessionAuth } from "../auth/security";
 import { API_KEY_PREFIX, apiKeys } from "../db/schema";
 import { httpError } from "../lib/errors";
 import { parseJson } from "../lib/validate";
@@ -21,7 +21,11 @@ export const router = new Hono<AppEnv>({ strict: false });
 
 export const MAX_ACTIVE_KEYS = 10;
 
-const ApiKeyCreate = z.object({ name: z.string().min(1).max(100) });
+const ApiKeyCreate = z.object({
+  name: z.string().min(1).max(100),
+  /** Omitted or empty = full access. ["inbox:read"] = only the received-files inbox routes. */
+  scopes: z.array(z.enum(API_KEY_SCOPES)).max(API_KEY_SCOPES.length).nullish(),
+});
 
 type ApiKeyRow = typeof apiKeys.$inferSelect;
 
@@ -30,6 +34,7 @@ function toResponse(row: ApiKeyRow) {
     id: row.id,
     name: row.name,
     key_prefix: row.keyPrefix,
+    scopes: Array.isArray(row.scopes) ? (row.scopes as string[]) : [],
     last_used_at: isoNaive(row.lastUsedAt),
     revoked_at: isoNaive(row.revokedAt),
     created_at: isoNaive(row.createdAt) ?? "",
@@ -81,6 +86,7 @@ router.post("/", async (c) => {
       name: data.name.trim(),
       keyPrefix: rawKey.slice(0, 12),
       keyHash: await sha256Hex(rawKey),
+      scopes: data.scopes?.length ? [...new Set(data.scopes)] : null,
       createdAt: nowIso(),
     })
     .returning();

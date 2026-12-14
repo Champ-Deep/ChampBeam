@@ -291,6 +291,28 @@ export const fileAssets = sqliteTable("file_assets", {
   shareIntent: text("share_intent"),
   /** Hosted HTML CSP sandbox: null = legacy (off), 1 = on, 0 = owner opted out. */
   htmlSandbox: integer("html_sandbox"),
+  /** Recipients named at upload (POST /files send_to); deliveries are created on finalize. */
+  pendingSend: json<{ org_id: string; recipients: string[]; note: string | null }>("pending_send"),
+});
+
+export const fileDeliveries = sqliteTable("file_deliveries", {
+  id: id(),
+  fileId: text("file_id")
+    .notNull()
+    .references(() => fileAssets.id, { onDelete: "cascade" }),
+  orgId: text("org_id")
+    .notNull()
+    .references(() => organizations.id, { onDelete: "cascade" }),
+  senderUserId: text("sender_user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  recipientUserId: text("recipient_user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  note: text("note"),
+  createdAt: createdAt(),
+  pickedUpAt: text("picked_up_at"),
+  revokedAt: text("revoked_at"),
 });
 
 export const fileVersions = sqliteTable("file_versions", {

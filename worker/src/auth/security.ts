@@ -176,6 +176,22 @@ function presentedApiKey(c: Ctx): string | null {
   return null;
 }
 
+/** Scopes an API key may carry. A key with no scopes has full access (as before). */
+export const API_KEY_SCOPES = ["inbox:read"] as const;
+
+const INBOX_READ_ROUTES: [string, RegExp][] = [
+  ["GET", /^\/api\/v1\/files\/inbox\/?$/],
+  ["GET", /^\/api\/v1\/files\/inbox\/[^/]+\/download\/?$/],
+  ["POST", /^\/api\/v1\/files\/inbox\/[^/]+\/ack\/?$/],
+];
+
+/** A scoped key may call only the routes its scopes name; unknown scopes allow nothing. */
+function scopeAllows(scopes: unknown, method: string, path: string): boolean {
+  if (!Array.isArray(scopes) || !scopes.length) return true;
+  if (scopes.includes("inbox:read") && INBOX_READ_ROUTES.some(([m, re]) => m === method && re.test(path))) return true;
+  return false;
+}
+
 export function apiKeyIsActive(k: { revokedAt: string | null; expiresAt: string | null }): boolean {
   if (k.revokedAt) return false;
   const exp = parseIso(k.expiresAt);
@@ -189,6 +205,9 @@ async function resolveApiKey(c: Ctx, rawKey: string): Promise<TokenData> {
   const digest = await sha256Hex(rawKey);
   const key = await db.select().from(apiKeys).where(eq(apiKeys.keyHash, digest)).get();
   if (!key || !apiKeyIsActive(key)) throw new HTTPError(401, "Invalid API key");
+  if (!scopeAllows(key.scopes, c.req.method.toUpperCase(), c.req.path)) {
+    throw new HTTPError(403, "This API key is limited to the received-files inbox (inbox:read).");
+  }
 
   await enforceLimit(
     c.env.DB,

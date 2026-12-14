@@ -27,6 +27,7 @@ import { router as assetAnalytics } from "./routes/assetAnalytics";
 import { router as projects } from "./routes/projects";
 import { router as domains } from "./routes/domains";
 import { router as files } from "./routes/files";
+import { router as deliveries } from "./routes/deliveries";
 import { router as qr } from "./routes/qr";
 import { router as webhooks } from "./routes/webhooks";
 import { router as org } from "./routes/org";
@@ -75,7 +76,7 @@ app.onError((err, c) => {
 /** First path segments the SPA routes in frontend/src/App.tsx answer. Keep in step with that file. */
 const SPA_FIRST_SEGMENTS = new Set([
   "", "sign-in", "sign-up", "forgot-password", "reset-password", "welcome", "presets", "analytics", "performance",
-  "links", "projects", "campaigns", "files", "pages", "vault", "library", "team", "settings", "admin", "accept-invitation",
+  "links", "projects", "campaigns", "files", "received", "pages", "vault", "library", "team", "settings", "admin", "accept-invitation",
   "index.html",
 ]);
 
@@ -117,6 +118,7 @@ app.route(`${v1}/analytics`, journeys);
 app.route(`${v1}/analytics`, assetAnalytics);
 app.route(`${v1}/projects`, projects);
 app.route(`${v1}/domains`, domains);
+app.route(`${v1}/files`, deliveries);
 app.route(`${v1}/files`, files);
 app.route(v1, qr);
 app.route(`${v1}/webhooks`, webhooks);
