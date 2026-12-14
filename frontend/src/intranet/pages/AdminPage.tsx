@@ -16,6 +16,7 @@ function SettingsForm({ initial, maxExpiry, agentModes, onSaved }: { initial: Re
   const [windowHours, setWindowHours] = useState(String(initial.agent_window_hours));
   const [threshold, setThreshold] = useState(String(initial.agent_threshold));
   const [inputMode, setInputMode] = useState(initial.agent_input_mode);
+  const [direct, setDirect] = useState((initial.direct_recipients ?? []).join('\n'));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const modes = agentModes.includes(initial.agent_mode) ? agentModes : [...agentModes, initial.agent_mode];
@@ -37,6 +38,8 @@ function SettingsForm({ initial, maxExpiry, agentModes, onSaved }: { initial: Re
       const changed = Object.fromEntries(
         Object.entries(next).filter(([key, value]) => initial[key as keyof ReviewSettings] !== value),
       ) as Partial<ReviewSettings>;
+      const directList = [...new Set(direct.split(/[\s,;]+/).map((e) => e.trim().toLowerCase()).filter(Boolean))].sort();
+      if (directList.join(',') !== [...(initial.direct_recipients ?? [])].sort().join(',')) changed.direct_recipients = directList;
       await intranetApi.saveReviewSettings(changed);
       await onSaved('Review settings saved.');
     } catch (err) {
@@ -54,6 +57,15 @@ function SettingsForm({ initial, maxExpiry, agentModes, onSaved }: { initial: Re
           <label>Undecided submissions expire after (days)<input type="number" min={1} max={90} required value={hardDays} onChange={(e) => setHardDays(e.target.value)} /></label>
           <label>Reviewer reminder after (hours)<input type="number" min={1} max={168} value={reminder} onChange={(e) => setReminder(e.target.value)} /></label>
         </div>
+        <h3>Direct delivery</h3>
+        <p className="cb-help">
+          Files sent to these people skip review: they are released to the recipient as soon as they are submitted, without a
+          Reviewer and without the malware scan. Blocked file types and size limits still apply. One email per line.
+        </p>
+        <label>
+          Recipients who receive files without review
+          <textarea rows={3} value={direct} onChange={(e) => setDirect(e.target.value)} placeholder="name@championsmail.com" />
+        </label>
         <h3>Review agent</h3>
         <p className="cb-help">
           Off by default. When on, the agent only looks at submissions no human has decided within the wait window. It never rejects:

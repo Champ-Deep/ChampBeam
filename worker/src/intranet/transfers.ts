@@ -69,6 +69,7 @@ export interface ReviewSettings {
   default_expiry_days: number;
   hard_expiry_days: number;
   reminder_hours: number | null;
+  direct_recipients: string;
   updated_at: string | null;
   updated_by_id: string | null;
 }
@@ -110,6 +111,10 @@ export function hardCheckFailures(settings: Settings, filename: string, sizeByte
   const hits = [...new Set(parts.filter((p) => settings.intranetBlockedExtensionSet.has(p)))].sort();
   if (hits.length) failures.push(`Blocked file type: .${hits.join(", .")}`);
   return failures;
+}
+
+export function directRecipientList(review: ReviewSettings): string[] {
+  return (review.direct_recipients ?? "").split(",").filter(Boolean);
 }
 
 export function effectiveRequestedDays(t: TransferRow, review: ReviewSettings): number {

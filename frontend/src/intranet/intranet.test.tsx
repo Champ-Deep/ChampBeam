@@ -64,6 +64,7 @@ const me: Me = {
   is_admin: false,
   is_reviewer: true,
   settings: {
+    direct_recipients: [],
     agent_mode: 'off',
     agent_window_hours: 24,
     agent_threshold: 0.95,
@@ -295,6 +296,18 @@ describe('admin review settings', () => {
     await waitFor(() => expect(intranetApi.saveReviewSettings).toHaveBeenCalledWith({ agent_mode: 'local' }));
     expect(await screen.findByText('75.0%')).toBeInTheDocument();
     expect(screen.getByText('0.95 (current)')).toBeInTheDocument();
+  });
+
+  it('saves the direct-delivery list as a cleaned list of emails', async () => {
+    vi.mocked(intranetApi.me).mockResolvedValue({ ...me, is_admin: true });
+    vi.mocked(intranetApi.invites).mockResolvedValue([]);
+    vi.mocked(intranetApi.reviewSettings).mockResolvedValue(me.settings);
+    vi.mocked(intranetApi.saveReviewSettings).mockResolvedValue({ ...me.settings, direct_recipients: ['harshil.k@championsmail.com'] });
+    vi.mocked(intranetApi.benchmarks).mockResolvedValue([]);
+    mount(<AdminPage />);
+    fireEvent.change(await screen.findByLabelText('Recipients who receive files without review'), { target: { value: ' Harshil.K@championsmail.com \n\n' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    await waitFor(() => expect(intranetApi.saveReviewSettings).toHaveBeenCalledWith({ direct_recipients: ['harshil.k@championsmail.com'] }));
   });
 });
 

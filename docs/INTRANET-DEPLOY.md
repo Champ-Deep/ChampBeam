@@ -59,9 +59,10 @@ Open items and their owners are in `INTRANET-BLOCKERS.md`.
      a password (see "Email verification through Cloudflare Access" in `INTRANET.md`). Self sign-up is limited to the
      `INTRANET_SIGNUP_DOMAINS` var in `wrangler.jsonc` (`championsmail.com`). To switch the mode off, delete either
      secret.
-5. **Migrate.** Run `npm run db:migrate:intranet`. It applies `0001` to `0011`: `0009_intranet.sql` adds the
+5. **Migrate.** Run `npm run db:migrate:intranet`. It applies `0001` to `0012`: `0009_intranet.sql` adds the
    intranet tables and the `decision_log` append-only triggers, `0010_intranet_join_links.sql` adds the shared
-   join link table, and `0011_intranet_role_rules.sql` adds the role rules table.
+   join link table, `0011_intranet_role_rules.sql` adds the role rules table, and `0012_intranet_direct_recipients.sql` adds the
+   direct-delivery list to the review settings.
 6. **Deploy.** Run `npm run deploy:intranet`. It checks the overlay (refuses while any `TODO_` is left), builds the
    SPA with `VITE_APP_MODE=intranet` into `frontend/dist-intranet`, then runs `wrangler deploy --env intranet`.
 7. **Seed the first Admin (ACC-1).**

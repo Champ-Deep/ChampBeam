@@ -227,6 +227,7 @@ function settingsOut(r: T.ReviewSettings) {
     default_expiry_days: r.default_expiry_days,
     hard_expiry_days: r.hard_expiry_days,
     reminder_hours: r.reminder_hours,
+    direct_recipients: T.directRecipientList(r),
   };
 }
 
@@ -942,6 +943,10 @@ const SettingsPatch = z.object({
   default_expiry_days: z.number().int().min(1).nullish(),
   hard_expiry_days: z.number().int().min(1).max(90).nullish(),
   reminder_hours: z.number().int().min(1).max(24 * 7).nullish(),
+  direct_recipients: z
+    .array(z.string().trim().toLowerCase().min(3).max(320).regex(/^[^@\s,]+@[^@\s,]+\.[^@\s,]+$/, "Enter valid email addresses."))
+    .max(50)
+    .nullish(),
 });
 
 router.get("/review-settings", async (c) => {
@@ -962,8 +967,10 @@ router.put("/review-settings", async (c) => {
   }
   const d1 = c.env.DB;
   const row = await T.getReviewSettings(d1, a.orgId);
+  const patch: Record<string, unknown> = { ...data };
+  if (data.direct_recipients) patch.direct_recipients = [...new Set(data.direct_recipients)].sort().join(",");
   const changes: Record<string, unknown[]> = {};
-  for (const [k, v] of Object.entries(data)) {
+  for (const [k, v] of Object.entries(patch)) {
     if (v == null) continue;
     const old = (row as unknown as Record<string, unknown>)[k];
     if (old !== v) changes[k] = [old, v];
@@ -1065,11 +1072,11 @@ router.post("/transfers", async (c) => {
   if (data.recipient_user_id === a.userId) httpError(400, "Choose a recipient other than yourself.");
   const recipient = await d1
     .prepare(
-      `SELECT 1 FROM organization_memberships m JOIN users u ON u.id = m.user_id
+      `SELECT u.email FROM organization_memberships m JOIN users u ON u.id = m.user_id
        WHERE m.organization_id = ?1 AND m.user_id = ?2 AND m.status = 'active' AND m.deactivated_at IS NULL AND COALESCE(u.is_active, 1) = 1`,
     )
     .bind(a.orgId, data.recipient_user_id)
-    .first();
+    .first<{ email: string | null }>();
   if (!recipient) httpError(400, "The recipient is not an active member of this organization.");
 
   if (asset.status === "pending_upload" || asset.status === "failed") {
@@ -1089,8 +1096,10 @@ router.post("/transfers", async (c) => {
 
   const review = await T.getReviewSettings(d1, a.orgId);
   const now = nowIso();
-  const scanning = s.clamdConfigured;
+  const direct = !!recipient.email && T.directRecipientList(review).includes(normalizeEmail(recipient.email));
+  const scanning = s.clamdConfigured && !direct;
   const scanStatus = scanning ? C.SCAN_PENDING : C.SCAN_NOT_SCANNED;
+  const scanSkipDetail = direct ? "Skipped: direct delivery." : "Malware scanning is not configured.";
   const id = crypto.randomUUID();
   const guard = d1
     .prepare(
@@ -1109,7 +1118,7 @@ router.post("/transfers", async (c) => {
       data.requested_expires_in_days ?? null,
       data.requested_one_time ? 1 : 0,
       scanStatus,
-      scanning ? null : "Malware scanning is not configured.",
+      scanning ? null : scanSkipDetail,
       JSON.stringify({ size: "ok", type: "ok", malware_scan: scanStatus }),
       now,
       new Date(Date.now() + review.agent_window_hours * 3_600_000).toISOString(),
@@ -1125,10 +1134,22 @@ router.post("/transfers", async (c) => {
       detail: { size_bytes: asset.size_bytes, requested_expires_in_days: data.requested_expires_in_days ?? null, requested_one_time: data.requested_one_time },
     },
   ];
-  if (!scanning) logs.push({ organizationId: a.orgId, transferId: id, event: C.EVENT_SCANNED, actorType: C.ACTOR_SYSTEM, actorId: "scanner", detail: { status: C.SCAN_NOT_SCANNED } } as never);
+  if (!scanning) {
+    const detail = direct ? { status: C.SCAN_NOT_SCANNED, skipped: C.DIRECT_DELIVERY_ACTOR } : { status: C.SCAN_NOT_SCANNED };
+    logs.push({ organizationId: a.orgId, transferId: id, event: C.EVENT_SCANNED, actorType: C.ACTOR_SYSTEM, actorId: "scanner", detail } as never);
+  }
   await commit(d1, { guard, logs });
   background(c, () => computeSha256Async(c.env.FILES, c.var.db, fid, asset.storage_key), "intranet sha256");
   if (scanning) background(c, () => scanTransfer(c.env, s, id), "intranet scan");
+  if (direct) {
+    const submitted = await T.getTransfer(d1, id);
+    if (submitted) {
+      await T.approve(d1, s, submitted, C.DIRECT_DELIVERY_ACTOR, review, {
+        actorType: C.ACTOR_SYSTEM,
+        reason: "The recipient is on the direct-delivery list (no review).",
+      });
+    }
+  }
   return c.json(await serializeOne(d1, id), 201);
 });
 

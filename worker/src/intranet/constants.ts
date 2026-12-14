@@ -55,6 +55,7 @@ export const EVENT_ACCESS_CODE_FAILED = "access_code_failed";
 export const ACTOR_HUMAN = "human";
 export const ACTOR_AGENT = "agent";
 export const ACTOR_SYSTEM = "system";
+export const DIRECT_DELIVERY_ACTOR = "direct_delivery";
 
 export const AGENT_OFF = "off";
 export const AGENT_LOCAL = "local";

@@ -68,6 +68,7 @@ export interface ReviewSettings {
   default_expiry_days: number;
   hard_expiry_days: number;
   reminder_hours: number | null;
+  direct_recipients: string[];
 }
 
 export interface Me {

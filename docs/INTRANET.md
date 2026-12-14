@@ -177,6 +177,16 @@ client drops out, the claim is released so the download can be retried. Browser 
 ticket (`POST …/download-ticket`, then `GET /intranet/download/{ticket}`), so a cross-site link cannot spend a
 one-time file.
 
+## Direct delivery (no review)
+
+Added on 2026-12-14 for a streamlining workflow. Admins keep a list of recipient emails in Administration → Review
+settings → "Direct delivery" (`direct_recipients` on `/api/v1/intranet/review-settings`, column
+`org_review_settings.direct_recipients`, migration `0012`). A transfer whose recipient is on the list skips the human
+review and the malware scan: it is released when it is submitted, with the requested (or default) access window and
+one-time setting. Blocked file types, size limits and the storage quota still apply at upload. The decision log records
+`submitted`, `scanned` (`not_scanned`, `skipped: direct_delivery`), `approved` and `released` by
+`system:direct_delivery`, and every change to the list is logged as `settings_changed`. The list is empty by default.
+
 ## Malware scanning (SUB-5)
 
 When `CLAMD_HOST` is set, every submission starts in `scanning` and Reviewers don't see it yet. The file is streamed
