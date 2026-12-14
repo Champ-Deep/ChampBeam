@@ -8,6 +8,10 @@ Use Node 24 or newer. In this directory run `npm ci`, then configure your MCP cl
 
 Create a named key in Champbeam Settings, API keys. The key is shown once. Revoking it in Settings immediately stops new adapter requests. Existing keys act as their owner in Personal scope, not as the browser's currently selected organization. Workspace administration is deliberately not exposed. Do not assume an org-scoped key until that API contract is implemented and reviewed.
 
+## Usage analytics (optional)
+
+Set `POSTHOG_PROJECT_TOKEN` (and optionally `POSTHOG_HOST`, default `https://us.i.posthog.com`) in the client's environment to send one `$mcp_tool_call` event per tool call to PostHog: tool name, duration and success. Arguments, results and error text are never sent. Without the token nothing is sent. Events are flushed when the client closes stdin or stops the process.
+
 ## Tools
 
 | Tool | Job | Write approval |

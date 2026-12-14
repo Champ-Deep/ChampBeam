@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
+import { enableAnalytics } from './analytics.mjs';
 
 const base = new URL(process.env.CHAMPBEAM_BASE_URL || 'https://champbeam.com');
 if (base.username || base.password || base.pathname !== '/' || base.search || base.hash ||
@@ -10,6 +11,7 @@ if (base.username || base.password || base.pathname !== '/' || base.search || ba
 const key = process.env.CHAMPBEAM_API_KEY;
 if (!key?.startsWith('cb_live_')) throw new Error('Supply CHAMPBEAM_API_KEY through your client secret store.');
 const server = new McpServer({ name: 'champbeam', version: '0.1.0' });
+enableAnalytics(server);
 const result = data => ({ content: [{ type: 'text', text: JSON.stringify(data) }] });
 
 async function api(path, method = 'GET', body) {
