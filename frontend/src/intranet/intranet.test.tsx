@@ -185,6 +185,25 @@ describe('submit page', () => {
     );
     expect(await screen.findAllByText(/submitted, waiting for review/)).toHaveLength(2);
   });
+
+  it('adds files across several picks, skips duplicates, and lets the member remove one', async () => {
+    vi.mocked(intranetApi.submit).mockResolvedValue(transfer());
+    mount(<SubmitPage />);
+    const a = new File(['a'], 'a.csv', { type: 'text/csv' });
+    fireEvent.change(await screen.findByLabelText('Files to submit'), { target: { files: [a] } });
+    fireEvent.change(screen.getByLabelText('Files to submit'), {
+      target: { files: [a, new File(['b'], 'b.csv', { type: 'text/csv' }), new File(['c'], 'c.csv', { type: 'text/csv' })] },
+    });
+    expect(screen.getByText(/3 files selected/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove b.csv' }));
+    expect(screen.getByText(/2 files selected/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Recipient'), { target: { value: 'u-bob' } });
+    fireEvent.change(screen.getByLabelText('Purpose'), { target: { value: 'Data' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit for review' }));
+    await waitFor(() => expect(intranetApi.submit).toHaveBeenCalledTimes(2));
+    const sent = vi.mocked(intranetApi.submit).mock.calls.map(([body]) => body.file.name);
+    expect(sent).toEqual(['a.csv', 'c.csv']);
+  });
 });
 
 describe('review queue', () => {

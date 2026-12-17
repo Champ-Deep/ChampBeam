@@ -15,6 +15,10 @@ interface FileResult {
   transfer?: Transfer;
 }
 
+function fileKey(file: File): string {
+  return `${file.name}\u0000${file.size}\u0000${file.lastModified}`;
+}
+
 function blockedReason(file: File, blocked: string[], maxBytes: number): string | null {
   if (file.size <= 0) return 'File is empty.';
   if (file.size > maxBytes) return `File exceeds the ${formatBytes(maxBytes)} limit.`;
@@ -34,12 +38,27 @@ export function SubmitPage() {
   const [oneTime, setOneTime] = useState(false);
   const [results, setResults] = useState<FileResult[]>([]);
   const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
 
   const limits = me.data?.limits;
   const recipients = (members.data ?? []).filter((m) => m.active && m.user_id !== me.data?.user.user_id);
   const defaultDays = me.data?.settings.default_expiry_days ?? 7;
   const precheck = limits ? files.map((f) => blockedReason(f, limits.blocked_extensions, limits.max_file_bytes)) : [];
   const anyBlocked = precheck.some(Boolean);
+  const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
+
+  function addFiles(list: FileList | null) {
+    const picked = Array.from(list ?? []);
+    if (!picked.length) return;
+    setFiles((prev) => {
+      const seen = new Set(prev.map(fileKey));
+      return [...prev, ...picked.filter((f) => !seen.has(fileKey(f)) && seen.add(fileKey(f)))];
+    });
+  }
+
+  function removeFile(index: number) {
+    setFiles((prev) => prev.filter((_, i) => i !== index));
+  }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -49,6 +68,7 @@ export function SubmitPage() {
     setResults(initial);
     const update = (i: number, patch: Partial<FileResult>) =>
       setResults((prev) => prev.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
+    const failed: File[] = [];
     for (const [i, file] of files.entries()) {
       update(i, { status: 'uploading' });
       try {
@@ -65,12 +85,13 @@ export function SubmitPage() {
         update(i, { status: 'done', progress: 100, transfer });
       } catch (err) {
         const failures = intakeFailures(err);
+        failed.push(file);
         update(i, { status: 'failed', message: failures.length ? failures.join(' ') : errorText(err, 'Upload failed.') });
       }
     }
     await Promise.all(TRANSFER_KEYS.map((queryKey) => client.invalidateQueries({ queryKey })));
     setBusy(false);
-    setFiles([]);
+    setFiles(failed);
   }
 
   return (
@@ -91,21 +112,57 @@ export function SubmitPage() {
       {limits && (
         <form className="cb-panel" onSubmit={(e) => void submit(e)}>
           <fieldset disabled={busy}>
-            <label className="cb-file-picker">
-              <span>{files.length ? `${files.length} file${files.length > 1 ? 's' : ''} selected` : 'Choose files'}</span>
-              <input type="file" multiple aria-label="Files to submit" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} />
-            </label>
+            <div
+              className={`cb-file-drop${dragging ? ' is-dragging' : ''}`}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragging(true);
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragging(false);
+                if (!busy) addFiles(e.dataTransfer.files);
+              }}
+            >
+              <label className="cb-file-picker">
+                <span>{files.length ? 'Add more files' : 'Choose files'}</span>
+                <input
+                  type="file"
+                  multiple
+                  aria-label="Files to submit"
+                  onChange={(e) => {
+                    addFiles(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              <span className="cb-help">or drop files here. Hold Ctrl or Shift to pick several at once.</span>
+            </div>
             <p className="cb-help">
-              Up to {formatBytes(limits.max_file_bytes)} per file and {formatBytes(limits.max_bytes_per_user)} stored per person. Executable and script files are refused.
+              Up to {formatBytes(limits.max_file_bytes)} per file and {formatBytes(limits.max_bytes_per_user)} stored per person. Executable and script files are refused. Each file goes for review separately.
             </p>
             {files.length > 0 && (
-              <ul>
-                {files.map((f, i) => (
-                  <li key={`${f.name}-${i}`}>
-                    {f.name} ({formatBytes(f.size)}){precheck[i] && <span role="alert"> {precheck[i]}</span>}
-                  </li>
-                ))}
-              </ul>
+              <>
+                <p>
+                  {files.length} file{files.length > 1 ? 's' : ''} selected ({formatBytes(totalBytes)}){' '}
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setFiles([])}>
+                    Remove all
+                  </Button>
+                </p>
+                <ul className="cb-file-list">
+                  {files.map((f, i) => (
+                    <li key={fileKey(f)}>
+                      <span>
+                        {f.name} ({formatBytes(f.size)}){precheck[i] && <span role="alert"> {precheck[i]}</span>}
+                      </span>
+                      <Button type="button" variant="ghost" size="sm" aria-label={`Remove ${f.name}`} onClick={() => removeFile(i)}>
+                        Remove
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </>
             )}
             <div className="cb-form-grid">
               <label>

@@ -36,6 +36,9 @@ button[aria-label="Open menu"], button[aria-label="Close menu"] { min-width: 44p
 .cb-file-picker { position:relative; display:inline-flex; align-items:center; gap:8px; min-height:44px; padding:8px 16px; border:1px solid var(--cb-border-strong); border-radius:6px; cursor:pointer; background:#fff; color:var(--cb-ink); }
 .cb-file-picker input { position:absolute; inset:0; width:100%; opacity:0; cursor:pointer; }
 .cb-file-picker:focus-within { outline:2px solid var(--cb-accent); outline-offset:3px; }
+.cb-file-drop { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:16px; border:1px dashed var(--cb-border-strong); border-radius:8px; }
+.cb-file-drop.is-dragging { background:var(--cb-accent-soft); border-color:var(--cb-accent); }
+.cb-file-list li { display:flex; align-items:center; justify-content:space-between; gap:12px; border-top:1px solid var(--cb-border); padding:4px 0; overflow-wrap:anywhere; }
 .cb-form-grid, .cb-intents { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; margin:24px 0; }
 .cb-intents legend { margin-bottom:12px; font-weight:600; }
 .cb-intents label { padding:16px; border:1px solid var(--cb-border-strong); border-radius:8px; cursor:pointer; }
